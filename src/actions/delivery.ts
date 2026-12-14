@@ -3,7 +3,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, ensureDatabaseReady } from "@/db";
-import { delivery } from "@/db/schema";
+import { camions, delivery, transporters } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { serializeDelivery } from "@/lib/serializers";
 import {
@@ -24,6 +24,63 @@ export async function fetchAllDelivery(): Promise<DeliveryDTO[]> {
   return rows.map(serializeDelivery);
 }
 
+async function resolveTransporterAndCamion(
+  transporterId: string | null | undefined,
+  camionId: string | null | undefined,
+): Promise<{
+  transporterId: string | null;
+  transporterNom: string;
+  camionId: string | null;
+  camionMatricule: string;
+}> {
+  if (!transporterId) {
+    return {
+      transporterId: null,
+      transporterNom: "",
+      camionId: null,
+      camionMatricule: "",
+    };
+  }
+
+  const tRows = await db
+    .select()
+    .from(transporters)
+    .where(eq(transporters.id, transporterId))
+    .limit(1);
+  const t = tRows[0];
+  if (!t) {
+    throw new Error("Transporteur sélectionné introuvable");
+  }
+
+  if (!camionId) {
+    return {
+      transporterId: t.id,
+      transporterNom: t.nom,
+      camionId: null,
+      camionMatricule: "",
+    };
+  }
+
+  const cRows = await db
+    .select()
+    .from(camions)
+    .where(and(eq(camions.id, camionId), eq(camions.transporterId, t.id)))
+    .limit(1);
+  const c = cRows[0];
+  if (!c) {
+    throw new Error(
+      "Le camion sélectionné n'appartient pas à ce transporteur",
+    );
+  }
+
+  return {
+    transporterId: t.id,
+    transporterNom: t.nom,
+    camionId: c.id,
+    camionMatricule: c.matricule,
+  };
+}
+
 export async function createDeliveryAction(
   input: DeliveryInput,
 ): Promise<ActionResult<DeliveryDTO>> {
@@ -39,6 +96,14 @@ export async function createDeliveryAction(
 
     await ensureDatabaseReady();
     const data = parsed.data;
+
+    if (data.statut !== "Livré" && data.ecartType !== 0) {
+      return {
+        ok: false,
+        error:
+          "L'écart-type ne peut être saisi que lorsque le statut est « Livré ».",
+      };
+    }
 
     const existing = await db
       .select({ id: delivery.id })
@@ -58,6 +123,12 @@ export async function createDeliveryAction(
         error: `Une ligne existe déjà pour ${data.nomClient} / ${data.designationArticle} / BL ${data.livraison}.`,
       };
     }
+
+    const assignment = await resolveTransporterAndCamion(
+      data.transporterId,
+      data.camionId,
+    );
+    const ecartTypeVal = data.statut === "Livré" ? data.ecartType : 0;
 
     const rows = await db
       .insert(delivery)
@@ -99,8 +170,12 @@ export async function createDeliveryAction(
         uniteVente: data.uniteVente,
         denominateur: data.denominateur,
         compteur: data.compteur,
+        transporterId: assignment.transporterId,
+        transporterNom: assignment.transporterNom,
+        camionId: assignment.camionId,
+        camionMatricule: assignment.camionMatricule,
         statut: data.statut,
-        ecartType: data.ecartType.toFixed(3),
+        ecartType: ecartTypeVal.toFixed(3),
       })
       .returning();
 
@@ -177,6 +252,10 @@ export async function importDeliveryAction(
         uniteVente: data.uniteVente,
         denominateur: data.denominateur,
         compteur: data.compteur,
+        transporterId: null,
+        transporterNom: "",
+        camionId: null,
+        camionMatricule: "",
         statut: "En attente" as const,
         ecartType: "0.000",
       }));
@@ -226,6 +305,20 @@ export async function updateDeliveryAction(
     await ensureDatabaseReady();
     const data = parsed.data;
 
+    if (data.statut !== "Livré" && data.ecartType !== 0) {
+      return {
+        ok: false,
+        error:
+          "L'écart-type ne peut être saisi que lorsque le statut est « Livré ».",
+      };
+    }
+
+    const assignment = await resolveTransporterAndCamion(
+      data.transporterId,
+      data.camionId,
+    );
+    const ecartTypeVal = data.statut === "Livré" ? data.ecartType : 0;
+
     const rows = await db
       .update(delivery)
       .set({
@@ -266,8 +359,12 @@ export async function updateDeliveryAction(
         uniteVente: data.uniteVente,
         denominateur: data.denominateur,
         compteur: data.compteur,
+        transporterId: assignment.transporterId,
+        transporterNom: assignment.transporterNom,
+        camionId: assignment.camionId,
+        camionMatricule: assignment.camionMatricule,
         statut: data.statut,
-        ecartType: data.ecartType.toFixed(3),
+        ecartType: ecartTypeVal.toFixed(3),
         updatedAt: new Date(),
       })
       .where(eq(delivery.id, id))
@@ -301,9 +398,17 @@ export async function updateDeliveryStatusAction(
     }
 
     await ensureDatabaseReady();
+    const updatePayload: Record<string, unknown> = {
+      statut: parsed.data,
+      updatedAt: new Date(),
+    };
+    if (parsed.data !== "Livré") {
+      updatePayload.ecartType = "0.000";
+    }
+
     const rows = await db
       .update(delivery)
-      .set({ statut: parsed.data, updatedAt: new Date() })
+      .set(updatePayload)
       .where(eq(delivery.id, id))
       .returning();
 
@@ -319,6 +424,46 @@ export async function updateDeliveryStatusAction(
     return {
       ok: false,
       error: error?.message || "Impossible de mettre à jour le statut",
+    };
+  }
+}
+
+export async function assignDeliveryTransporterAction(
+  id: string,
+  input: { transporterId: string | null; camionId: string | null },
+): Promise<ActionResult<DeliveryDTO>> {
+  try {
+    await requireAuth();
+    await ensureDatabaseReady();
+
+    const assignment = await resolveTransporterAndCamion(
+      input.transporterId,
+      input.camionId,
+    );
+
+    const rows = await db
+      .update(delivery)
+      .set({
+        transporterId: assignment.transporterId,
+        transporterNom: assignment.transporterNom,
+        camionId: assignment.camionId,
+        camionMatricule: assignment.camionMatricule,
+        updatedAt: new Date(),
+      })
+      .where(eq(delivery.id, id))
+      .returning();
+
+    if (!rows[0]) {
+      return { ok: false, error: "Bon de livraison introuvable" };
+    }
+
+    revalidatePath("/delivery");
+    return { ok: true, data: serializeDelivery(rows[0]) };
+  } catch (error: any) {
+    console.error("assignDeliveryTransporterAction error:", error);
+    return {
+      ok: false,
+      error: error?.message || "Impossible d'assigner le transporteur",
     };
   }
 }

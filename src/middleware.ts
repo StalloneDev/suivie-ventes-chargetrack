@@ -3,7 +3,12 @@ import type { NextRequest } from "next/server";
 
 const SESSION_COOKIE_NAME = "chargetrack_session";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/supply", "/delivery"];
+const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/supply",
+  "/delivery",
+  "/transporter",
+];
 
 function base64UrlToUint8Array(base64url: string): Uint8Array {
   const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
@@ -89,5 +94,6 @@ export const config = {
     "/dashboard/:path*",
     "/supply/:path*",
     "/delivery/:path*",
+    "/transporter/:path*",
   ],
 };

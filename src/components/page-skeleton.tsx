@@ -80,7 +80,7 @@ export function ProtectedPageSkeleton() {
 
       <div className="border-b bg-background/95">
         <div className="container mx-auto px-6 py-3 flex gap-3 flex-wrap">
-          {Array.from({ length: 3 }).map((_, i) => (
+          {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-9 w-28 rounded-sm" />
           ))}
         </div>

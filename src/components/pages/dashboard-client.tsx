@@ -83,7 +83,11 @@ export function DashboardClient({
       0,
     );
     const supplyReste = supplyItems.reduce(
-      (s, i) => s + (parseFloat(i.resteALivrerQte) || 0),
+      (s, i) =>
+        s +
+        (i.statut === "Traité" || i.migo
+          ? 0
+          : parseFloat(i.resteALivrerQte) || 0),
       0,
     );
     const supplyMigo = supplyItems.filter((i) => i.migo).length;

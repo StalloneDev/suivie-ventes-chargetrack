@@ -20,6 +20,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/supply", label: "Supply" },
   { href: "/delivery", label: "Delivery" },
+  { href: "/transporter", label: "Transporter" },
 ];
 
 export function ProtectedNav({

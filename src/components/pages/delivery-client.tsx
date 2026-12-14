@@ -24,8 +24,13 @@ import {
   startOfWeek,
 } from "date-fns";
 import { fr } from "date-fns/locale";
-import type { DeliveryDTO, DeliveryStatut } from "@/shared/schema";
+import type {
+  DeliveryDTO,
+  DeliveryStatut,
+  TransporterDTO,
+} from "@/shared/schema";
 import {
+  assignDeliveryTransporterAction,
   deleteDeliveryAction,
   importDeliveryAction,
   updateDeliveryStatusAction,
@@ -74,6 +79,7 @@ import { useToast } from "@/hooks/use-toast";
 
 interface DeliveryClientProps {
   initialItems: DeliveryDTO[];
+  transporters: TransporterDTO[];
   username: string;
 }
 
@@ -109,6 +115,7 @@ const statusBadgeClass = (statut: DeliveryStatut) => {
 
 export function DeliveryClient({
   initialItems,
+  transporters,
   username,
 }: DeliveryClientProps) {
   const { toast } = useToast();
@@ -142,6 +149,12 @@ export function DeliveryClient({
     format(new Date(), "yyyy-MM"),
   );
 
+  const transportersMap = useMemo(() => {
+    const map = new Map<string, TransporterDTO>();
+    for (const t of transporters) map.set(t.id, t);
+    return map;
+  }, [transporters]);
+
   const articles = useMemo(
     () => Array.from(new Set(items.map((i) => i.designationArticle))).sort(),
     [items],
@@ -163,7 +176,9 @@ export function DeliveryClient({
         item.livraison.toLowerCase().includes(q) ||
         item.facture.toLowerCase().includes(q) ||
         item.designationArticle.toLowerCase().includes(q) ||
-        item.codeClient.toLowerCase().includes(q);
+        item.codeClient.toLowerCase().includes(q) ||
+        item.transporterNom.toLowerCase().includes(q) ||
+        item.camionMatricule.toLowerCase().includes(q);
       const matchStatut =
         filterStatut === "all" || item.statut === filterStatut;
       const matchProduit =
@@ -185,28 +200,28 @@ export function DeliveryClient({
   }, [search, filterStatut, filterProduit, filterCanal]);
 
   const stats = useMemo(() => {
-    const totalQte = items.reduce(
+    const totalQte = filtered.reduce(
       (s, i) => s + (parseFloat(i.qteFactureeUgs) || 0),
       0,
     );
-    const totalCa = items.reduce(
+    const totalCa = filtered.reduce(
       (s, i) => s + (parseFloat(i.valeurNette) || 0),
       0,
     );
-    const totalEcart = items.reduce(
+    const totalEcart = filtered.reduce(
       (s, i) => s + (parseFloat(i.ecartType) || 0),
       0,
     );
-    const livresCount = items.filter((i) => i.statut === "Livré").length;
+    const livresCount = filtered.filter((i) => i.statut === "Livré").length;
 
     return {
-      totalDocs: items.length,
+      totalDocs: filtered.length,
       totalQte,
       totalCa,
       totalEcart,
       livresCount,
     };
-  }, [items]);
+  }, [filtered]);
 
   const reportRangePreview = useMemo(() => {
     if (reportMode === "all") return "Toutes les ventes filtrées";
@@ -336,7 +351,15 @@ export function DeliveryClient({
 
   const handleStatusChange = (item: DeliveryDTO, newStatut: DeliveryStatut) => {
     setItems((prev) =>
-      prev.map((x) => (x.id === item.id ? { ...x, statut: newStatut } : x)),
+      prev.map((x) =>
+        x.id === item.id
+          ? {
+              ...x,
+              statut: newStatut,
+              ecartType: newStatut !== "Livré" ? "0.000" : x.ecartType,
+            }
+          : x,
+      ),
     );
 
     startTransition(async () => {
@@ -350,6 +373,85 @@ export function DeliveryClient({
         });
         return;
       }
+      router.refresh();
+    });
+  };
+
+  const handleTransporterChange = (
+    item: DeliveryDTO,
+    transporterIdRaw: string,
+  ) => {
+    const nextTransporterId =
+      transporterIdRaw === "__none__" ? null : transporterIdRaw;
+    const t = nextTransporterId
+      ? transportersMap.get(nextTransporterId)
+      : undefined;
+    const autoCamion = t && t.camions.length === 1 ? t.camions[0] : undefined;
+
+    const optimistic: DeliveryDTO = {
+      ...item,
+      transporterId: nextTransporterId,
+      transporterNom: t?.nom ?? "",
+      camionId: autoCamion?.id ?? null,
+      camionMatricule: autoCamion?.matricule ?? "",
+    };
+
+    setItems((prev) => prev.map((x) => (x.id === item.id ? optimistic : x)));
+
+    startTransition(async () => {
+      const result = await assignDeliveryTransporterAction(item.id, {
+        transporterId: nextTransporterId,
+        camionId: autoCamion?.id ?? null,
+      });
+      if (!result.ok) {
+        setItems((prev) => prev.map((x) => (x.id === item.id ? item : x)));
+        toast({
+          title: "Erreur",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
+      setItems((prev) =>
+        prev.map((x) => (x.id === item.id ? result.data : x)),
+      );
+      router.refresh();
+    });
+  };
+
+  const handleCamionChange = (item: DeliveryDTO, camionIdRaw: string) => {
+    if (!item.transporterId) return;
+    const nextCamionId = camionIdRaw === "__none__" ? null : camionIdRaw;
+    const t = transportersMap.get(item.transporterId);
+    const c = nextCamionId
+      ? t?.camions.find((x) => x.id === nextCamionId)
+      : undefined;
+
+    const optimistic: DeliveryDTO = {
+      ...item,
+      camionId: nextCamionId,
+      camionMatricule: c?.matricule ?? "",
+    };
+
+    setItems((prev) => prev.map((x) => (x.id === item.id ? optimistic : x)));
+
+    startTransition(async () => {
+      const result = await assignDeliveryTransporterAction(item.id, {
+        transporterId: item.transporterId,
+        camionId: nextCamionId,
+      });
+      if (!result.ok) {
+        setItems((prev) => prev.map((x) => (x.id === item.id ? item : x)));
+        toast({
+          title: "Erreur",
+          description: result.error,
+          variant: "destructive",
+        });
+        return;
+      }
+      setItems((prev) =>
+        prev.map((x) => (x.id === item.id ? result.data : x)),
+      );
       router.refresh();
     });
   };
@@ -383,7 +485,7 @@ export function DeliveryClient({
       <ProtectedNav
         username={username}
         title="Delivery — Suivi des ventes & livraisons"
-        subtitle="Import SAP (Bon de livraison), rapports périodiques Excel et écarts"
+        subtitle="Import SAP (Bon de livraison), affectation Transporter/Camion et écarts"
         icon={<Truck className="h-5 w-5 text-primary" />}
       />
 
@@ -414,7 +516,7 @@ export function DeliveryClient({
             title="Écart-type cumulé"
             value={`${fmtNum(stats.totalEcart, 2)} L`}
             icon={Activity}
-            description="Écart saisi"
+            description="Uniquement sur lignes « Livré »"
             tone="brown"
           />
         </div>
@@ -427,7 +529,8 @@ export function DeliveryClient({
             </CardTitle>
             <CardDescription>
               Génère un classeur Excel multi-onglets mis en forme (Résumé par
-              produit, canal et top clients + Détail des ventes).
+              produit, canal et top clients + Détail des ventes avec
+              transporteur et camion).
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -508,8 +611,9 @@ export function DeliveryClient({
               <div>
                 <CardTitle>Liste des Bons de livraison (Delivery)</CardTitle>
                 <CardDescription>
-                  Colonnes épurées (doublons/codes internes SAP ignorés). Clé
-                  unique : Nom 1 + Désignation article + Livraison.
+                  L'écart-type n'est saisissable que lorsque le statut est «
+                  Livré ». Sélectionnez le transporteur et son camion
+                  directement dans le tableau ou via Modifier.
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -552,7 +656,7 @@ export function DeliveryClient({
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Rechercher par Nom 1 (client), N° livraison, facture, article..."
+                  placeholder="Rechercher par Nom 1, livraison, facture, article, transporteur, camion..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-9"
@@ -613,19 +717,21 @@ export function DeliveryClient({
                     <TableHead className="min-w-[190px]">
                       Désignation article
                     </TableHead>
-                    <TableHead className="min-w-[100px]">Canal</TableHead>
+                    <TableHead className="min-w-[95px]">Canal</TableHead>
                     <TableHead className="min-w-[115px] text-right">
                       Qté facturée
                     </TableHead>
                     <TableHead className="min-w-[95px] text-right">
                       Prix unit.
                     </TableHead>
-                    <TableHead className="min-w-[140px] text-right">
+                    <TableHead className="min-w-[135px] text-right">
                       Valeur nette
                     </TableHead>
-                    <TableHead className="min-w-[140px]">Dépôt</TableHead>
+                    <TableHead className="min-w-[135px]">Dépôt</TableHead>
+                    <TableHead className="min-w-[175px]">Transporter</TableHead>
+                    <TableHead className="min-w-[155px]">Camion</TableHead>
                     <TableHead className="min-w-[140px]">Statut</TableHead>
-                    <TableHead className="min-w-[110px] text-right">
+                    <TableHead className="min-w-[105px] text-right">
                       Écart-type
                     </TableHead>
                     <TableHead className="min-w-[90px] text-center">
@@ -637,7 +743,7 @@ export function DeliveryClient({
                   {paginated.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={13}
+                        colSpan={15}
                         className="text-center py-8 text-muted-foreground"
                       >
                         Aucun bon de livraison trouvé. Importez un fichier Excel
@@ -645,105 +751,172 @@ export function DeliveryClient({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    paginated.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="font-mono font-semibold">
-                          {item.livraison}
-                        </TableCell>
-                        <TableCell>
-                          <div className="font-mono text-xs">
-                            {item.facture || "—"}
-                          </div>
-                          {item.typeFacture === "S1" && (
-                            <Badge
-                              variant="destructive"
-                              className="text-[10px] px-1.5 py-0"
-                            >
-                              Annulation S1
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell>{fmtDate(item.dateFacture)}</TableCell>
-                        <TableCell>
-                          <div className="font-medium">{item.nomClient}</div>
-                          {item.codeClient && (
-                            <div className="text-xs text-muted-foreground">
-                              {item.codeClient}
+                    paginated.map((item) => {
+                      const assignedTransporter = item.transporterId
+                        ? transportersMap.get(item.transporterId)
+                        : undefined;
+                      const rowCamions = assignedTransporter?.camions ?? [];
+
+                      return (
+                        <TableRow key={item.id}>
+                          <TableCell className="font-mono font-semibold">
+                            {item.livraison}
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-mono text-xs">
+                              {item.facture || "—"}
                             </div>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="font-medium">
-                            {item.designationArticle}
-                          </div>
-                          {item.categorieProduit && (
-                            <div className="text-xs text-muted-foreground">
-                              {item.categorieProduit}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell>{item.libelleCanal || "—"}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fmtNum(item.qteFactureeUgs)} {item.uniteQteBase}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fmtNum(item.creditPrix, 2)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums font-medium">
-                          {fmtNum(item.valeurNette)} {item.devise}
-                        </TableCell>
-                        <TableCell>{item.depot || "—"}</TableCell>
-                        <TableCell>
-                          <Select
-                            value={item.statut}
-                            onValueChange={(val) =>
-                              handleStatusChange(item, val as DeliveryStatut)
-                            }
-                            disabled={isPending}
-                          >
-                            <SelectTrigger className="h-8 w-[125px] text-xs">
-                              <Badge className={statusBadgeClass(item.statut)}>
-                                {item.statut}
+                            {item.typeFacture === "S1" && (
+                              <Badge
+                                variant="destructive"
+                                className="text-[10px] px-1.5 py-0"
+                              >
+                                Annulation S1
                               </Badge>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Livré">Livré</SelectItem>
-                              <SelectItem value="Chargé">Chargé</SelectItem>
-                              <SelectItem value="En cours">En cours</SelectItem>
-                              <SelectItem value="En attente">
-                                En attente
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {fmtNum(item.ecartType, 2)} L
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex justify-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                setEditingItem(item);
-                                setDialogOpen(true);
-                              }}
-                              title="Modifier"
+                            )}
+                          </TableCell>
+                          <TableCell>{fmtDate(item.dateFacture)}</TableCell>
+                          <TableCell>
+                            <div className="font-medium">{item.nomClient}</div>
+                            {item.codeClient && (
+                              <div className="text-xs text-muted-foreground">
+                                {item.codeClient}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-medium">
+                              {item.designationArticle}
+                            </div>
+                            {item.categorieProduit && (
+                              <div className="text-xs text-muted-foreground">
+                                {item.categorieProduit}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>{item.libelleCanal || "—"}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {fmtNum(item.qteFactureeUgs)} {item.uniteQteBase}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {fmtNum(item.creditPrix, 2)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums font-medium">
+                            {fmtNum(item.valeurNette)} {item.devise}
+                          </TableCell>
+                          <TableCell>{item.depot || "—"}</TableCell>
+                          <TableCell>
+                            <Select
+                              value={item.transporterId || "__none__"}
+                              onValueChange={(val) =>
+                                handleTransporterChange(item, val)
+                              }
+                              disabled={isPending}
                             >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleteTarget(item)}
-                              title="Supprimer"
+                              <SelectTrigger className="h-8 w-[165px] text-xs">
+                                <SelectValue placeholder="Sélectionner...">
+                                  {item.transporterNom || "Aucun"}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">Aucun</SelectItem>
+                                {transporters.map((t) => (
+                                  <SelectItem key={t.id} value={t.id}>
+                                    {t.nom}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell>
+                            <Select
+                              value={item.camionId || "__none__"}
+                              onValueChange={(val) =>
+                                handleCamionChange(item, val)
+                              }
+                              disabled={
+                                isPending ||
+                                !item.transporterId ||
+                                rowCamions.length === 0
+                              }
                             >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                              <SelectTrigger className="h-8 w-[145px] text-xs font-mono">
+                                <SelectValue placeholder="—">
+                                  {item.camionMatricule || "—"}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">Aucun</SelectItem>
+                                {rowCamions.map((c) => (
+                                  <SelectItem key={c.id} value={c.id}>
+                                    {c.matricule}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell>
+                            <Select
+                              value={item.statut}
+                              onValueChange={(val) =>
+                                handleStatusChange(item, val as DeliveryStatut)
+                              }
+                              disabled={isPending}
+                            >
+                              <SelectTrigger className="h-8 w-[125px] text-xs">
+                                <Badge
+                                  className={statusBadgeClass(item.statut)}
+                                >
+                                  {item.statut}
+                                </Badge>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Livré">Livré</SelectItem>
+                                <SelectItem value="Chargé">Chargé</SelectItem>
+                                <SelectItem value="En cours">
+                                  En cours
+                                </SelectItem>
+                                <SelectItem value="En attente">
+                                  En attente
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {item.statut === "Livré" ? (
+                              <span>{fmtNum(item.ecartType, 2)} L</span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                —
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex justify-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setEditingItem(item);
+                                  setDialogOpen(true);
+                                }}
+                                title="Modifier"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setDeleteTarget(item)}
+                                title="Supprimer"
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>
@@ -801,6 +974,7 @@ export function DeliveryClient({
           if (!open) setEditingItem(undefined);
         }}
         item={editingItem}
+        transporters={transporters}
         onSaved={(saved) => {
           setItems((prev) => {
             const exists = prev.some((x) => x.id === saved.id);

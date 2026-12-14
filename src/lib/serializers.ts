@@ -1,10 +1,49 @@
-import type { DeliveryRecord, SupplyRecord } from "@/db/schema";
 import type {
+  CamionRecord,
+  DeliveryRecord,
+  SupplyRecord,
+  TransporterRecord,
+} from "@/db/schema";
+import type {
+  CamionDTO,
   DeliveryDTO,
   DeliveryStatut,
   SupplyDTO,
   SupplyStatut,
+  TransporterDTO,
 } from "@/shared/schema";
+
+export function serializeCamion(row: CamionRecord): CamionDTO {
+  return {
+    id: row.id,
+    transporterId: row.transporterId,
+    matricule: row.matricule,
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : String(row.createdAt),
+  };
+}
+
+export function serializeTransporter(
+  row: TransporterRecord,
+  camionRows: CamionRecord[],
+): TransporterDTO {
+  return {
+    id: row.id,
+    nom: row.nom,
+    telephone: row.telephone,
+    camions: camionRows.map(serializeCamion),
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : String(row.createdAt),
+    updatedAt:
+      row.updatedAt instanceof Date
+        ? row.updatedAt.toISOString()
+        : String(row.updatedAt),
+  };
+}
 
 export function serializeSupply(row: SupplyRecord): SupplyDTO {
   return {
@@ -75,6 +114,10 @@ export function serializeDelivery(row: DeliveryRecord): DeliveryDTO {
     uniteVente: row.uniteVente,
     denominateur: Number(row.denominateur),
     compteur: Number(row.compteur),
+    transporterId: row.transporterId ?? null,
+    transporterNom: row.transporterNom ?? "",
+    camionId: row.camionId ?? null,
+    camionMatricule: row.camionMatricule ?? "",
     statut: row.statut as DeliveryStatut,
     ecartType: String(row.ecartType),
     createdAt:

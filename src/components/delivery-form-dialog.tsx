@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useTransition } from "react";
+import { useEffect, useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { format } from "date-fns";
 import {
   deliveryInputSchema,
   type DeliveryDTO,
   type DeliveryInput,
+  type DeliveryStatut,
+  type TransporterDTO,
 } from "@/shared/schema";
 import {
   createDeliveryAction,
@@ -46,6 +48,7 @@ interface DeliveryFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   item?: DeliveryDTO;
+  transporters: TransporterDTO[];
   onSaved?: (saved: DeliveryDTO) => void;
 }
 
@@ -92,8 +95,12 @@ function getDefaultValues(item?: DeliveryDTO): DeliveryInput {
       uniteVente: "L",
       denominateur: 1,
       compteur: 1,
+      transporterId: item.transporterId ?? null,
+      transporterNom: item.transporterNom ?? "",
+      camionId: item.camionId ?? null,
+      camionMatricule: item.camionMatricule ?? "",
       statut: item.statut,
-      ecartType: asNum(item.ecartType),
+      ecartType: item.statut === "Livré" ? asNum(item.ecartType) : 0,
     };
   }
 
@@ -136,6 +143,10 @@ function getDefaultValues(item?: DeliveryDTO): DeliveryInput {
     uniteVente: "L",
     denominateur: 1,
     compteur: 1,
+    transporterId: null,
+    transporterNom: "",
+    camionId: null,
+    camionMatricule: "",
     statut: "En attente",
     ecartType: 0,
   };
@@ -145,6 +156,7 @@ export function DeliveryFormDialog({
   open,
   onOpenChange,
   item,
+  transporters,
   onSaved,
 }: DeliveryFormDialogProps) {
   const { toast } = useToast();
@@ -163,11 +175,26 @@ export function DeliveryFormDialog({
     }
   }, [open, item, form]);
 
+  const currentStatut = form.watch("statut");
+  const selectedTransporterId = form.watch("transporterId");
+
+  const availableCamions = useMemo(() => {
+    if (!selectedTransporterId) return [];
+    const found = transporters.find((t) => t.id === selectedTransporterId);
+    return found?.camions ?? [];
+  }, [transporters, selectedTransporterId]);
+
+  const isLivre = currentStatut === "Livré";
+
   const onSubmit = (data: DeliveryInput) => {
     startTransition(async () => {
+      const payload: DeliveryInput = {
+        ...data,
+        ecartType: data.statut === "Livré" ? data.ecartType : 0,
+      };
       const result = isEditing
-        ? await updateDeliveryAction(item.id, data)
-        : await createDeliveryAction(data);
+        ? await updateDeliveryAction(item.id, payload)
+        : await createDeliveryAction(payload);
 
       if (!result.ok) {
         toast({
@@ -209,9 +236,115 @@ export function DeliveryFormDialog({
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
             <div className="rounded-lg border p-4 bg-muted/30 space-y-4">
               <p className="text-sm font-semibold text-primary">
-                Suivi Delivery (Statut &amp; Écart-type)
+                Suivi Delivery — Transporteur, Statut &amp; Écart-type
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <FormField
+                  control={form.control}
+                  name="transporterId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Transporter</FormLabel>
+                      <Select
+                        value={field.value || "__none__"}
+                        onValueChange={(val) => {
+                          if (val === "__none__") {
+                            field.onChange(null);
+                            form.setValue("transporterNom", "");
+                            form.setValue("camionId", null);
+                            form.setValue("camionMatricule", "");
+                          } else {
+                            const t = transporters.find((x) => x.id === val);
+                            field.onChange(val);
+                            form.setValue("transporterNom", t?.nom ?? "");
+                            if (t && t.camions.length === 1) {
+                              form.setValue("camionId", t.camions[0]!.id);
+                              form.setValue(
+                                "camionMatricule",
+                                t.camions[0]!.matricule,
+                              );
+                            } else {
+                              form.setValue("camionId", null);
+                              form.setValue("camionMatricule", "");
+                            }
+                          }
+                        }}
+                      >
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Sélectionnez un transporteur" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="__none__">Aucun</SelectItem>
+                          {transporters.map((t) => (
+                            <SelectItem key={t.id} value={t.id}>
+                              {t.nom} ({t.camions.length} camion
+                              {t.camions.length > 1 ? "s" : ""})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="camionId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Camion (Matricule)</FormLabel>
+                      <Select
+                        value={field.value || "__none__"}
+                        disabled={
+                          !selectedTransporterId ||
+                          availableCamions.length === 0
+                        }
+                        onValueChange={(val) => {
+                          if (val === "__none__") {
+                            field.onChange(null);
+                            form.setValue("camionMatricule", "");
+                          } else {
+                            const c = availableCamions.find(
+                              (x) => x.id === val,
+                            );
+                            field.onChange(val);
+                            form.setValue(
+                              "camionMatricule",
+                              c?.matricule ?? "",
+                            );
+                          }
+                        }}
+                      >
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue
+                              placeholder={
+                                !selectedTransporterId
+                                  ? "Choisissez d'abord un transporteur"
+                                  : availableCamions.length === 0
+                                    ? "Aucun camion disponible"
+                                    : "Sélectionnez un matricule"
+                              }
+                            />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="__none__">Aucun</SelectItem>
+                          {availableCamions.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.matricule}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
                 <FormField
                   control={form.control}
                   name="statut"
@@ -220,7 +353,12 @@ export function DeliveryFormDialog({
                       <FormLabel>Statut *</FormLabel>
                       <Select
                         value={field.value}
-                        onValueChange={field.onChange}
+                        onValueChange={(val: DeliveryStatut) => {
+                          field.onChange(val);
+                          if (val !== "Livré") {
+                            form.setValue("ecartType", 0);
+                          }
+                        }}
                       >
                         <FormControl>
                           <SelectTrigger>
@@ -244,13 +382,22 @@ export function DeliveryFormDialog({
                   name="ecartType"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Écart-type (en litres)</FormLabel>
+                      <FormLabel className="flex items-center gap-1.5">
+                        Écart-type (en litres)
+                        {!isLivre && (
+                          <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                        )}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           {...field}
                           type="number"
                           step="0.001"
-                          placeholder="Ex: 0.000"
+                          disabled={!isLivre}
+                          value={isLivre ? field.value : 0}
+                          placeholder={
+                            isLivre ? "Ex: 0.000" : "Réservé au statut Livré"
+                          }
                           onChange={(e) =>
                             field.onChange(
                               Number.parseFloat(e.target.value) || 0,
@@ -258,6 +405,11 @@ export function DeliveryFormDialog({
                           }
                         />
                       </FormControl>
+                      {!isLivre && (
+                        <p className="text-xs text-muted-foreground">
+                          Modifiable uniquement lorsque le statut est « Livré ».
+                        </p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}

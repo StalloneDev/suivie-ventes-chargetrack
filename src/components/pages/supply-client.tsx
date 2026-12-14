@@ -149,27 +149,31 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
   }, [search, filterStatut, filterProduit]);
 
   const stats = useMemo(() => {
-    const totalQte = items.reduce(
+    const totalQte = filtered.reduce(
       (s, i) => s + (parseFloat(i.quantiteCommande) || 0),
       0,
     );
-    const resteALivrer = items.reduce(
-      (s, i) => s + (parseFloat(i.resteALivrerQte) || 0),
+    const resteALivrer = filtered.reduce(
+      (s, i) =>
+        s +
+        (i.statut === "Traité" || i.migo
+          ? 0
+          : parseFloat(i.resteALivrerQte) || 0),
       0,
     );
-    const migoCount = items.filter((i) => i.migo).length;
-    const enAttenteCount = items.filter(
+    const migoCount = filtered.filter((i) => i.migo).length;
+    const enAttenteCount = filtered.filter(
       (i) => i.statut === "En attente",
     ).length;
 
     return {
-      totalDocs: items.length,
+      totalDocs: filtered.length,
       totalQte,
       resteALivrer,
       migoCount,
       enAttenteCount,
     };
-  }, [items]);
+  }, [filtered]);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

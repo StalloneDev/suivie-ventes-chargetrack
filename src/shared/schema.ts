@@ -15,6 +15,32 @@ const dateStringSchema = z
   .string({ required_error: "La date est requise" })
   .refine((v) => !Number.isNaN(Date.parse(v)), "Date invalide");
 
+export const transporterInputSchema = z.object({
+  nom: z.string().trim().min(1, "Le nom du transporteur est requis"),
+  telephone: z.string().trim().optional().default(""),
+  matricules: z
+    .array(z.string().trim().min(1))
+    .min(1, "Au moins un matricule de camion est requis"),
+});
+
+export type TransporterInput = z.infer<typeof transporterInputSchema>;
+
+export interface CamionDTO {
+  id: string;
+  transporterId: string;
+  matricule: string;
+  createdAt: string;
+}
+
+export interface TransporterDTO {
+  id: string;
+  nom: string;
+  telephone: string;
+  camions: CamionDTO[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export const supplyInputSchema = z.object({
   documentAchat: z.string().min(1, "Le document d'achat est requis"),
   dateDocument: dateStringSchema,
@@ -96,6 +122,10 @@ export const deliveryInputSchema = z.object({
   uniteVente: z.string().default("L"),
   denominateur: z.coerce.number().int().default(1),
   compteur: z.coerce.number().int().default(1),
+  transporterId: z.string().nullable().optional().default(null),
+  transporterNom: z.string().optional().default(""),
+  camionId: z.string().nullable().optional().default(null),
+  camionMatricule: z.string().optional().default(""),
   statut: deliveryStatutEnum.default("En attente"),
   ecartType: z.coerce.number().default(0),
 });
@@ -141,6 +171,10 @@ export interface DeliveryDTO {
   uniteVente: string;
   denominateur: number;
   compteur: number;
+  transporterId: string | null;
+  transporterNom: string;
+  camionId: string | null;
+  camionMatricule: string;
   statut: DeliveryStatut;
   ecartType: string;
   createdAt: string;

@@ -137,11 +137,19 @@ export async function exportSupplyExcel(
     0,
   );
   const totalResteQte = items.reduce(
-    (s, i) => s + (parseFloat(i.resteALivrerQte) || 0),
+    (s, i) =>
+      s +
+      (i.statut === "Traité" || i.migo
+        ? 0
+        : parseFloat(i.resteALivrerQte) || 0),
     0,
   );
   const totalResteVal = items.reduce(
-    (s, i) => s + (parseFloat(i.resteALivrerVal) || 0),
+    (s, i) =>
+      s +
+      (i.statut === "Traité" || i.migo
+        ? 0
+        : parseFloat(i.resteALivrerVal) || 0),
     0,
   );
   const migoCount = items.filter((i) => i.migo).length;
@@ -799,6 +807,8 @@ export async function exportDeliveryReportExcel(
     "Devise",
     "Conditions paiement",
     "Dépôt",
+    "Transporteur",
+    "Camion",
     "Statut",
     "Écart-type (L)",
   ];
@@ -821,6 +831,8 @@ export async function exportDeliveryReportExcel(
     i.devise,
     i.conditionsPaiement,
     i.depot,
+    i.transporterNom || "",
+    i.camionMatricule || "",
     i.statut,
     parseFloat(i.ecartType) || 0,
   ]);
@@ -844,6 +856,8 @@ export async function exportDeliveryReportExcel(
       totalTaxes,
       totalCa,
       "XOF",
+      "",
+      "",
       "",
       "",
       "",
@@ -871,11 +885,13 @@ export async function exportDeliveryReportExcel(
     { wch: 8 },
     { wch: 26 },
     { wch: 18 },
+    { wch: 22 },
+    { wch: 16 },
     { wch: 13 },
     { wch: 14 },
   ];
   detailSheet["!autofilter"] = {
-    ref: `A1:T${Math.max(1, detailDataRows.length + 1)}`,
+    ref: `A1:V${Math.max(1, detailDataRows.length + 1)}`,
   };
   detailSheet["!rows"] = detailSheetRows.map((_, i) => ({
     hpt: i === 0 ? 28 : 20,
@@ -893,16 +909,16 @@ export async function exportDeliveryReportExcel(
     }
     const badge = productBadgeStyle(String(row[6]));
     if (badge) styleCell(detailSheet, `G${rNum}`, { ...baseRow, ...badge });
-    ["J", "L", "M", "N", "O", "T"].forEach((col) =>
+    ["J", "L", "M", "N", "O", "V"].forEach((col) =>
       styleCell(detailSheet, `${col}${rNum}`, {
         ...baseRow,
         numFmt: "#,##0.00",
         alignment: { horizontal: "right" },
       }),
     );
-    styleCell(detailSheet, `S${rNum}`, {
+    styleCell(detailSheet, `U${rNum}`, {
       ...baseRow,
-      ...statusBadgeStyle(String(row[18])),
+      ...statusBadgeStyle(String(row[20])),
       alignment: { horizontal: "center" },
     });
   });
@@ -911,7 +927,7 @@ export async function exportDeliveryReportExcel(
   for (let c = 0; c < detailHeaders.length; c++) {
     styleCell(detailSheet, `${colLetter(c)}${detTotalRow}`, totalRowStyle);
   }
-  ["J", "M", "N", "O", "T"].forEach((col) =>
+  ["J", "M", "N", "O", "V"].forEach((col) =>
     styleCell(detailSheet, `${col}${detTotalRow}`, {
       ...totalRowStyle,
       numFmt: "#,##0.00",

@@ -22,6 +22,33 @@ export const users = pgTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+export const transporters = pgTable("transporters", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  nom: text("nom").notNull().unique(),
+  telephone: text("telephone").notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type TransporterRecord = typeof transporters.$inferSelect;
+export type InsertTransporterRecord = typeof transporters.$inferInsert;
+
+export const camions = pgTable("camions", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  transporterId: varchar("transporter_id")
+    .notNull()
+    .references(() => transporters.id, { onDelete: "cascade" }),
+  matricule: text("matricule").notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type CamionRecord = typeof camions.$inferSelect;
+export type InsertCamionRecord = typeof camions.$inferInsert;
+
 export const supply = pgTable("supply", {
   id: varchar("id")
     .primaryKey()
@@ -134,6 +161,15 @@ export const delivery = pgTable(
     uniteVente: text("unite_vente").notNull().default("L"),
     denominateur: integer("denominateur").notNull().default(1),
     compteur: integer("compteur").notNull().default(1),
+    transporterId: varchar("transporter_id").references(
+      () => transporters.id,
+      { onDelete: "set null" },
+    ),
+    transporterNom: text("transporter_nom").notNull().default(""),
+    camionId: varchar("camion_id").references(() => camions.id, {
+      onDelete: "set null",
+    }),
+    camionMatricule: text("camion_matricule").notNull().default(""),
     statut: text("statut").notNull().default("En attente"),
     ecartType: decimal("ecart_type", { precision: 14, scale: 3 })
       .notNull()

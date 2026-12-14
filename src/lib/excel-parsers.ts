@@ -226,6 +226,10 @@ export function parseBonDeLivraisonWorkbook(
       uniteVente: "L",
       denominateur: 1,
       compteur: 1,
+      transporterId: null,
+      transporterNom: "",
+      camionId: null,
+      camionMatricule: "",
       statut: "En attente",
       ecartType: 0,
     });
