@@ -7,7 +7,6 @@ import {
   Plus,
   Upload,
   FileSpreadsheet,
-  Search,
   Pencil,
   Trash2,
   Check,
@@ -23,6 +22,7 @@ import {
 import { parseBonDeCommandeWorkbook } from "@/lib/excel-parsers";
 import { exportSupplyExcel } from "@/lib/excel-export";
 import { ProtectedNav } from "@/components/protected-nav";
+import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
 import { SupplyFormDialog } from "@/components/supply-form-dialog";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -111,6 +110,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
   const [deleteTarget, setDeleteTarget] = useState<SupplyDTO | null>(null);
 
   const [search, setSearch] = useState("");
+  const [filterDocumentAchat, setFilterDocumentAchat] = useState("");
   const [filterStatut, setFilterStatut] = useState("all");
   const [filterProduit, setFilterProduit] = useState("all");
   const [page, setPage] = useState(1);
@@ -123,6 +123,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const docQ = filterDocumentAchat.trim().toLowerCase();
     return items.filter((item) => {
       const matchSearch =
         q === "" ||
@@ -130,13 +131,15 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
         item.article.toLowerCase().includes(q) ||
         item.designation.toLowerCase().includes(q) ||
         item.fournisseur.toLowerCase().includes(q);
+      const matchDocAchat =
+        docQ === "" || item.documentAchat.toLowerCase().includes(docQ);
       const matchStatut =
         filterStatut === "all" || item.statut === filterStatut;
       const matchProduit =
         filterProduit === "all" || item.designation === filterProduit;
-      return matchSearch && matchStatut && matchProduit;
+      return matchSearch && matchDocAchat && matchStatut && matchProduit;
     });
-  }, [items, search, filterStatut, filterProduit]);
+  }, [items, search, filterDocumentAchat, filterStatut, filterProduit]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginated = useMemo(
@@ -146,7 +149,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [search, filterStatut, filterProduit]);
+  }, [search, filterDocumentAchat, filterStatut, filterProduit]);
 
   const stats = useMemo(() => {
     const totalQte = filtered.reduce(
@@ -221,6 +224,8 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
     setExporting(true);
     try {
       const parts: string[] = [];
+      if (filterDocumentAchat.trim())
+        parts.push(`Document d'achat: "${filterDocumentAchat.trim()}"`);
       if (filterStatut !== "all") parts.push(`Statut: ${filterStatut}`);
       if (filterProduit !== "all") parts.push(`Produit: ${filterProduit}`);
       if (search.trim()) parts.push(`Recherche: "${search.trim()}"`);
@@ -413,16 +418,21 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            <div className="flex flex-col md:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Rechercher par document d'achat, article, désignation, fournisseur..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
+            <div className="flex flex-col md:flex-row flex-wrap gap-3">
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Rechercher par document d'achat, article, désignation, fournisseur..."
+                className="flex-1 min-w-[240px]"
+              />
+              <SearchInput
+                value={filterDocumentAchat}
+                onChange={setFilterDocumentAchat}
+                placeholder="N° Bon de commande (Doc. achat)"
+                ariaLabel="Filtrer par numéro de Bon de commande (Document d'achat)"
+                className="w-full md:w-[250px]"
+                monoWhenFilled
+              />
               <Select value={filterStatut} onValueChange={setFilterStatut}>
                 <SelectTrigger className="w-full md:w-[180px]">
                   <SelectValue placeholder="Statut" />

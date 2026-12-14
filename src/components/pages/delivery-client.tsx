@@ -7,7 +7,6 @@ import {
   Plus,
   Upload,
   FileSpreadsheet,
-  Search,
   Pencil,
   Trash2,
   Loader2,
@@ -38,6 +37,7 @@ import {
 import { parseBonDeLivraisonWorkbook } from "@/lib/excel-parsers";
 import { exportDeliveryReportExcel } from "@/lib/excel-export";
 import { ProtectedNav } from "@/components/protected-nav";
+import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
 import { DeliveryFormDialog } from "@/components/delivery-form-dialog";
 import { Button } from "@/components/ui/button";
@@ -135,6 +135,7 @@ export function DeliveryClient({
   const [deleteTarget, setDeleteTarget] = useState<DeliveryDTO | null>(null);
 
   const [search, setSearch] = useState("");
+  const [filterLivraison, setFilterLivraison] = useState("");
   const [filterStatut, setFilterStatut] = useState("all");
   const [filterProduit, setFilterProduit] = useState("all");
   const [filterCanal, setFilterCanal] = useState("all");
@@ -169,6 +170,7 @@ export function DeliveryClient({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const livQ = filterLivraison.trim().toLowerCase();
     return items.filter((item) => {
       const matchSearch =
         q === "" ||
@@ -179,15 +181,30 @@ export function DeliveryClient({
         item.codeClient.toLowerCase().includes(q) ||
         item.transporterNom.toLowerCase().includes(q) ||
         item.camionMatricule.toLowerCase().includes(q);
+      const matchLivraison =
+        livQ === "" || item.livraison.toLowerCase().includes(livQ);
       const matchStatut =
         filterStatut === "all" || item.statut === filterStatut;
       const matchProduit =
         filterProduit === "all" || item.designationArticle === filterProduit;
       const matchCanal =
         filterCanal === "all" || item.libelleCanal === filterCanal;
-      return matchSearch && matchStatut && matchProduit && matchCanal;
+      return (
+        matchSearch &&
+        matchLivraison &&
+        matchStatut &&
+        matchProduit &&
+        matchCanal
+      );
     });
-  }, [items, search, filterStatut, filterProduit, filterCanal]);
+  }, [
+    items,
+    search,
+    filterLivraison,
+    filterStatut,
+    filterProduit,
+    filterCanal,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginated = useMemo(
@@ -197,7 +214,7 @@ export function DeliveryClient({
 
   useEffect(() => {
     setPage(1);
-  }, [search, filterStatut, filterProduit, filterCanal]);
+  }, [search, filterLivraison, filterStatut, filterProduit, filterCanal]);
 
   const stats = useMemo(() => {
     const totalQte = filtered.reduce(
@@ -652,16 +669,21 @@ export function DeliveryClient({
           </CardHeader>
 
           <CardContent className="space-y-4">
-            <div className="flex flex-col md:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Rechercher par Nom 1, livraison, facture, article, transporteur, camion..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
+            <div className="flex flex-col md:flex-row flex-wrap gap-3">
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Rechercher par Nom 1, livraison, facture, article, transporteur, camion..."
+                className="flex-1 min-w-[240px]"
+              />
+              <SearchInput
+                value={filterLivraison}
+                onChange={setFilterLivraison}
+                placeholder="N° Bon de livraison (Livraison)"
+                ariaLabel="Filtrer par numéro de Bon de livraison (Livraison)"
+                className="w-full md:w-[240px]"
+                monoWhenFilled
+              />
               <Select value={filterStatut} onValueChange={setFilterStatut}>
                 <SelectTrigger className="w-full md:w-[165px]">
                   <SelectValue placeholder="Statut" />
