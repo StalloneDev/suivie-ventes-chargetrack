@@ -10,7 +10,7 @@ import {
   Pencil,
   Trash2,
   Loader2,
-  DollarSign,
+  Package,
   Activity,
   Calendar,
 } from "lucide-react";
@@ -144,7 +144,6 @@ export function DeliveryClient({
   const [filterLivraison, setFilterLivraison] = useState("");
   const [filterStatut, setFilterStatut] = useState("all");
   const [filterProduit, setFilterProduit] = useState("all");
-  const [filterCanal, setFilterCanal] = useState("all");
   const [filterMonth, setFilterMonth] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -167,7 +166,7 @@ export function DeliveryClient({
   const monthOptions = useMemo(
     () =>
       extractMonthOptions(
-        items.map((i) => i.dateFacture),
+        items.map((i) => i.dateMiseADispo),
         currentMonth,
       ),
     [items, currentMonth],
@@ -175,13 +174,6 @@ export function DeliveryClient({
 
   const articles = useMemo(
     () => Array.from(new Set(items.map((i) => i.designationArticle))).sort(),
-    [items],
-  );
-  const canaux = useMemo(
-    () =>
-      Array.from(
-        new Set(items.map((i) => i.libelleCanal).filter(Boolean)),
-      ).sort(),
     [items],
   );
 
@@ -194,9 +186,10 @@ export function DeliveryClient({
           q === "" ||
           item.nomClient.toLowerCase().includes(q) ||
           item.livraison.toLowerCase().includes(q) ||
-          item.facture.toLowerCase().includes(q) ||
+          item.poste.toLowerCase().includes(q) ||
+          item.article.toLowerCase().includes(q) ||
           item.designationArticle.toLowerCase().includes(q) ||
-          item.codeClient.toLowerCase().includes(q) ||
+          item.receptionnaireCode.toLowerCase().includes(q) ||
           item.transporterNom.toLowerCase().includes(q) ||
           item.camionMatricule.toLowerCase().includes(q);
         const matchLivraison =
@@ -205,17 +198,14 @@ export function DeliveryClient({
           filterStatut === "all" || item.statut === filterStatut;
         const matchProduit =
           filterProduit === "all" || item.designationArticle === filterProduit;
-        const matchCanal =
-          filterCanal === "all" || item.libelleCanal === filterCanal;
         const matchMonth =
           filterMonth === "all" ||
-          item.dateFacture.slice(0, 7) === filterMonth;
+          item.dateMiseADispo.slice(0, 7) === filterMonth;
         return (
           matchSearch &&
           matchLivraison &&
           matchStatut &&
           matchProduit &&
-          matchCanal &&
           matchMonth
         );
       })
@@ -226,7 +216,6 @@ export function DeliveryClient({
     filterLivraison,
     filterStatut,
     filterProduit,
-    filterCanal,
     filterMonth,
   ]);
 
@@ -238,22 +227,15 @@ export function DeliveryClient({
 
   useEffect(() => {
     setPage(1);
-  }, [
-    search,
-    filterLivraison,
-    filterStatut,
-    filterProduit,
-    filterCanal,
-    filterMonth,
-  ]);
+  }, [search, filterLivraison, filterStatut, filterProduit, filterMonth]);
 
   const stats = useMemo(() => {
     const totalQte = filtered.reduce(
-      (s, i) => s + (parseFloat(i.qteFactureeUgs) || 0),
+      (s, i) => s + (parseFloat(i.quantiteLivraison) || 0),
       0,
     );
-    const totalCa = filtered.reduce(
-      (s, i) => s + (parseFloat(i.valeurNette) || 0),
+    const totalVolume = filtered.reduce(
+      (s, i) => s + (parseFloat(i.volume) || 0),
       0,
     );
     const totalEcart = filtered.reduce(
@@ -265,7 +247,7 @@ export function DeliveryClient({
     return {
       totalDocs: filtered.length,
       totalQte,
-      totalCa,
+      totalVolume,
       totalEcart,
       livresCount,
     };
@@ -342,9 +324,9 @@ export function DeliveryClient({
 
       if (reportMode === "day") {
         reportItems = filtered.filter(
-          (i) => i.dateFacture.slice(0, 10) === reportDate,
+          (i) => i.dateMiseADispo.slice(0, 10) === reportDate,
         );
-        filename = `rapport_ventes_jour_${reportDate}.xlsx`;
+        filename = `rapport_delivery_jour_${reportDate}.xlsx`;
       } else if (reportMode === "week") {
         const d = parseISO(reportDate);
         const start = format(
@@ -353,19 +335,19 @@ export function DeliveryClient({
         );
         const end = format(endOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
         reportItems = filtered.filter((i) => {
-          const dt = i.dateFacture.slice(0, 10);
+          const dt = i.dateMiseADispo.slice(0, 10);
           return dt >= start && dt <= end;
         });
-        filename = `rapport_ventes_semaine_${start}_au_${end}.xlsx`;
+        filename = `rapport_delivery_semaine_${start}_au_${end}.xlsx`;
       } else if (reportMode === "month") {
         const mDate = parseISO(`${reportMonth}-01`);
         const start = format(startOfMonth(mDate), "yyyy-MM-dd");
         const end = format(endOfMonth(mDate), "yyyy-MM-dd");
         reportItems = filtered.filter((i) => {
-          const dt = i.dateFacture.slice(0, 10);
+          const dt = i.dateMiseADispo.slice(0, 10);
           return dt >= start && dt <= end;
         });
-        filename = `rapport_ventes_mois_${reportMonth}.xlsx`;
+        filename = `rapport_delivery_mois_${reportMonth}.xlsx`;
       }
 
       if (reportItems.length === 0) {
@@ -547,17 +529,17 @@ export function DeliveryClient({
             tone="orange"
           />
           <StatCard
-            title="Volume vendu / facturé"
+            title="Quantité livraison"
             value={`${fmtNum(stats.totalQte)} L`}
             icon={FileSpreadsheet}
-            description="Qté facturée UGS"
+            description="Somme des quantités"
             tone="blue"
           />
           <StatCard
-            title="Chiffre d'affaires"
-            value={`${fmtNum(stats.totalCa)} XOF`}
-            icon={DollarSign}
-            description="Valeur nette cumulée"
+            title="Volume total"
+            value={fmtNum(stats.totalVolume, 3)}
+            icon={Package}
+            description="Cumul colonne Volume"
             tone="green"
           />
           <StatCard
@@ -573,12 +555,12 @@ export function DeliveryClient({
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Calendar className="h-4 w-4 text-primary" />
-              Export Rapport des Ventes Excel (Jour / Semaine / Mois)
+              Export Rapport Delivery Excel (Jour / Semaine / Mois)
             </CardTitle>
             <CardDescription>
               Génère un classeur Excel multi-onglets mis en forme (Résumé par
-              produit, canal et top clients + Détail des ventes avec
-              transporteur et camion).
+              produit, statut et top réceptionnaires + Détail avec transporteur
+              et camion).
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -704,7 +686,7 @@ export function DeliveryClient({
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder="Rechercher par Nom 1, livraison, facture, article, transporteur, camion..."
+                placeholder="Rechercher par réceptionnaire, livraison, article, transporteur, camion..."
                 className="flex-1 min-w-[240px]"
               />
               <SearchInput
@@ -740,19 +722,6 @@ export function DeliveryClient({
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={filterCanal} onValueChange={setFilterCanal}>
-                <SelectTrigger className="w-full md:w-[155px]">
-                  <SelectValue placeholder="Canal" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Tous canaux</SelectItem>
-                  {canaux.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
               <Select value={filterMonth} onValueChange={setFilterMonth}>
                 <SelectTrigger
                   className="w-full md:w-[225px]"
@@ -776,27 +745,24 @@ export function DeliveryClient({
                 <TableHeader>
                   <TableRow>
                     <TableHead className="min-w-[115px]">Livraison</TableHead>
-                    <TableHead className="min-w-[115px]">Facture</TableHead>
-                    <TableHead className="min-w-[105px]">
-                      Date facture
+                    <TableHead className="min-w-[75px]">Poste</TableHead>
+                    <TableHead className="min-w-[135px]">
+                      Réceptionn.marchand.
                     </TableHead>
-                    <TableHead className="min-w-[200px]">
-                      Client (Nom 1)
-                    </TableHead>
-                    <TableHead className="min-w-[190px]">
-                      Désignation article
-                    </TableHead>
-                    <TableHead className="min-w-[95px]">Canal</TableHead>
-                    <TableHead className="min-w-[115px] text-right">
-                      Qté facturée
-                    </TableHead>
-                    <TableHead className="min-w-[95px] text-right">
-                      Prix unit.
-                    </TableHead>
+                    <TableHead className="min-w-[115px]">Article</TableHead>
+                    <TableHead className="min-w-[185px]">Désignation</TableHead>
                     <TableHead className="min-w-[135px] text-right">
-                      Valeur nette
+                      Quantité livraison
                     </TableHead>
-                    <TableHead className="min-w-[135px]">Dépôt</TableHead>
+                    <TableHead className="min-w-[135px]">
+                      Date mise à disp.art
+                    </TableHead>
+                    <TableHead className="min-w-[100px] text-right">
+                      Volume
+                    </TableHead>
+                    <TableHead className="min-w-[230px]">
+                      Nom réceptionnaire des marchand.
+                    </TableHead>
                     <TableHead className="min-w-[175px]">Transporter</TableHead>
                     <TableHead className="min-w-[155px]">Camion</TableHead>
                     <TableHead className="min-w-[140px]">Statut</TableHead>
@@ -812,7 +778,7 @@ export function DeliveryClient({
                   {paginated.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={15}
+                        colSpan={14}
                         className="text-center py-8 text-muted-foreground"
                       >
                         Aucun bon de livraison trouvé. Importez un fichier Excel
@@ -831,49 +797,28 @@ export function DeliveryClient({
                           <TableCell className="font-mono font-semibold">
                             {item.livraison}
                           </TableCell>
-                          <TableCell>
-                            <div className="font-mono text-xs">
-                              {item.facture || "—"}
-                            </div>
-                            {item.typeFacture === "S1" && (
-                              <Badge
-                                variant="destructive"
-                                className="text-[10px] px-1.5 py-0"
-                              >
-                                Annulation S1
-                              </Badge>
-                            )}
+                          <TableCell className="font-mono text-xs">
+                            {item.poste || "—"}
                           </TableCell>
-                          <TableCell>{fmtDate(item.dateFacture)}</TableCell>
-                          <TableCell>
-                            <div className="font-medium">{item.nomClient}</div>
-                            {item.codeClient && (
-                              <div className="text-xs text-muted-foreground">
-                                {item.codeClient}
-                              </div>
-                            )}
+                          <TableCell className="font-mono text-xs">
+                            {item.receptionnaireCode || "—"}
                           </TableCell>
-                          <TableCell>
-                            <div className="font-medium">
-                              {item.designationArticle}
-                            </div>
-                            {item.categorieProduit && (
-                              <div className="text-xs text-muted-foreground">
-                                {item.categorieProduit}
-                              </div>
-                            )}
+                          <TableCell className="font-mono text-xs">
+                            {item.article || "—"}
                           </TableCell>
-                          <TableCell>{item.libelleCanal || "—"}</TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {fmtNum(item.qteFactureeUgs)} {item.uniteQteBase}
+                          <TableCell className="font-medium">
+                            {item.designationArticle}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
-                            {fmtNum(item.creditPrix, 2)}
+                            {fmtNum(item.quantiteLivraison, 3)}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums font-medium">
-                            {fmtNum(item.valeurNette)} {item.devise}
+                          <TableCell>{fmtDate(item.dateMiseADispo)}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {fmtNum(item.volume, 3)}
                           </TableCell>
-                          <TableCell>{item.depot || "—"}</TableCell>
+                          <TableCell className="font-medium">
+                            {item.nomClient}
+                          </TableCell>
                           <TableCell>
                             <Select
                               value={item.transporterId || "__none__"}

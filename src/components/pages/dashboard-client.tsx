@@ -6,7 +6,6 @@ import {
   Package,
   Truck,
   Check,
-  DollarSign,
   BarChart3,
   Activity,
   ArrowRight,
@@ -97,11 +96,11 @@ export function DashboardClient({
     ).length;
 
     const deliveryQte = deliveryItems.reduce(
-      (s, i) => s + (parseFloat(i.qteFactureeUgs) || 0),
+      (s, i) => s + (parseFloat(i.quantiteLivraison) || 0),
       0,
     );
-    const deliveryCa = deliveryItems.reduce(
-      (s, i) => s + (parseFloat(i.valeurNette) || 0),
+    const deliveryVolume = deliveryItems.reduce(
+      (s, i) => s + (parseFloat(i.volume) || 0),
       0,
     );
     const deliveryEcart = deliveryItems.reduce(
@@ -120,7 +119,7 @@ export function DashboardClient({
       supplyTraites,
       deliveryCount: deliveryItems.length,
       deliveryQte,
-      deliveryCa,
+      deliveryVolume,
       deliveryEcart,
       deliveryLivres,
     };
@@ -129,11 +128,11 @@ export function DashboardClient({
   const salesEvolutionData = useMemo(() => {
     const map = new Map<
       string,
-      { key: string; label: string; volume: number; ca: number }
+      { key: string; label: string; volume: number; count: number }
     >();
 
     for (const d of deliveryItems) {
-      const dateStr = d.dateFacture.slice(0, 10);
+      const dateStr = d.dateMiseADispo.slice(0, 10);
       const parsed = parseISO(dateStr);
       if (Number.isNaN(parsed.getTime())) continue;
 
@@ -149,9 +148,9 @@ export function DashboardClient({
         label = format(parsed, "MMM yyyy", { locale: fr });
       }
 
-      const cur = map.get(key) ?? { key, label, volume: 0, ca: 0 };
-      cur.volume += parseFloat(d.qteFactureeUgs) || 0;
-      cur.ca += parseFloat(d.valeurNette) || 0;
+      const cur = map.get(key) ?? { key, label, volume: 0, count: 0 };
+      cur.volume += parseFloat(d.quantiteLivraison) || 0;
+      cur.count += 1;
       map.set(key, cur);
     }
 
@@ -159,8 +158,8 @@ export function DashboardClient({
       .sort((a, b) => a.key.localeCompare(b.key))
       .map((item) => ({
         label: item.label,
-        Volume: Math.round(item.volume),
-        CA: Math.round(item.ca),
+        Quantite: Math.round(item.volume),
+        Livraisons: item.count,
       }));
   }, [deliveryItems, granularity]);
 
@@ -176,7 +175,7 @@ export function DashboardClient({
     for (const d of deliveryItems) {
       const key = d.designationArticle || "Autre";
       if (!map[key]) map[key] = { supply: 0, delivery: 0 };
-      map[key].delivery += parseFloat(d.qteFactureeUgs) || 0;
+      map[key].delivery += parseFloat(d.quantiteLivraison) || 0;
     }
 
     return Object.entries(map)
@@ -219,16 +218,16 @@ export function DashboardClient({
   }, [deliveryItems]);
 
   const topClients = useMemo(() => {
-    const map: Record<string, { qte: number; ca: number; count: number }> = {};
+    const map: Record<string, { qte: number; vol: number; count: number }> = {};
     for (const d of deliveryItems) {
-      if (!map[d.nomClient]) map[d.nomClient] = { qte: 0, ca: 0, count: 0 };
-      map[d.nomClient].qte += parseFloat(d.qteFactureeUgs) || 0;
-      map[d.nomClient].ca += parseFloat(d.valeurNette) || 0;
+      if (!map[d.nomClient]) map[d.nomClient] = { qte: 0, vol: 0, count: 0 };
+      map[d.nomClient].qte += parseFloat(d.quantiteLivraison) || 0;
+      map[d.nomClient].vol += parseFloat(d.volume) || 0;
       map[d.nomClient].count += 1;
     }
     return Object.entries(map)
       .map(([client, v]) => ({ client, ...v }))
-      .sort((a, b) => b.ca - a.ca)
+      .sort((a, b) => b.qte - a.qte)
       .slice(0, 6);
   }, [deliveryItems]);
 
@@ -260,14 +259,14 @@ export function DashboardClient({
             title="Delivery — Bons de livraison"
             value={summary.deliveryCount}
             icon={Truck}
-            description={`${fmtNum(summary.deliveryQte)} L vendus • ${summary.deliveryLivres} livré(s)`}
+            description={`${fmtNum(summary.deliveryQte)} L • ${summary.deliveryLivres} livré(s)`}
             tone="blue"
           />
           <StatCard
-            title="Chiffre d'affaires Delivery"
-            value={`${fmtNum(summary.deliveryCa)} XOF`}
-            icon={DollarSign}
-            description={`Écart-type cumulé : ${fmtNum(summary.deliveryEcart, 2)} L`}
+            title="Écart-type cumulé Delivery"
+            value={`${fmtNum(summary.deliveryEcart, 2)} L`}
+            icon={Activity}
+            description={`Volume total : ${fmtNum(summary.deliveryVolume, 2)}`}
             tone="brown"
           />
         </div>
@@ -277,11 +276,10 @@ export function DashboardClient({
             <div>
               <CardTitle className="flex items-center gap-2">
                 <TrendingUp className="h-5 w-5 text-primary" />
-                Évolution des ventes (Delivery)
+                Évolution des livraisons (Delivery)
               </CardTitle>
               <CardDescription>
-                Suivi chronologique du volume vendu (L) et du chiffre d'affaires
-                (XOF)
+                Suivi chronologique des quantités livrées et du nombre de bons
               </CardDescription>
             </div>
             <Select
@@ -302,7 +300,7 @@ export function DashboardClient({
             {salesEvolutionData.length === 0 ? (
               <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm">
                 Importez un fichier « Bon de livraison » dans Delivery pour
-                afficher l'évolution des ventes.
+                afficher l'évolution des livraisons.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height={320}>
@@ -313,17 +311,19 @@ export function DashboardClient({
                   <YAxis yAxisId="right" orientation="right" />
                   <Tooltip
                     formatter={(value: any, name: string) => [
-                      name === "CA"
-                        ? `${Number(value).toLocaleString("fr-FR")} XOF`
+                      name === "Livraisons"
+                        ? `${Number(value).toLocaleString("fr-FR")} bon(s)`
                         : `${Number(value).toLocaleString("fr-FR")} L`,
-                      name === "CA" ? "Chiffre d'affaires" : "Volume vendu",
+                      name === "Livraisons"
+                        ? "Nombre de bons"
+                        : "Quantité livraison",
                     ]}
                   />
                   <Legend />
                   <Bar
                     yAxisId="left"
-                    dataKey="Volume"
-                    name="Volume (L)"
+                    dataKey="Quantite"
+                    name="Quantité livraison (L)"
                     fill="hsl(var(--chart-2))"
                     radius={[4, 4, 0, 0]}
                     isAnimationActive={false}
@@ -331,8 +331,8 @@ export function DashboardClient({
                   <Line
                     yAxisId="right"
                     type="monotone"
-                    dataKey="CA"
-                    name="CA (XOF)"
+                    dataKey="Livraisons"
+                    name="Bons de livraison"
                     stroke="#16a34a"
                     strokeWidth={3}
                     dot={{ r: 4, fill: "#16a34a" }}
@@ -509,9 +509,9 @@ export function DashboardClient({
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle>Top Clients Delivery</CardTitle>
+                <CardTitle>Top Réceptionnaires Delivery</CardTitle>
                 <CardDescription>
-                  Classement par valeur nette facturée
+                  Classement par quantité livraison cumulée
                 </CardDescription>
               </div>
               <Button variant="outline" size="sm" asChild>
@@ -535,11 +535,11 @@ export function DashboardClient({
                       <div>
                         <p className="font-semibold">{c.client}</p>
                         <p className="text-xs text-muted-foreground">
-                          {c.count} livraison(s) • {fmtNum(c.qte)} L
+                          {c.count} livraison(s) • Volume {fmtNum(c.vol, 2)}
                         </p>
                       </div>
                       <span className="font-bold tabular-nums">
-                        {fmtNum(c.ca)} XOF
+                        {fmtNum(c.qte)} L
                       </span>
                     </div>
                   ))}

@@ -58,43 +58,15 @@ const asNum = (v: string | number | null | undefined) =>
 function getDefaultValues(item?: DeliveryDTO): DeliveryInput {
   if (item) {
     return {
-      dateFacture: item.dateFacture.slice(0, 10),
-      dateSaisie: null,
-      dateReelleMs: null,
-      typeFacture: item.typeFacture,
-      designationFacture: item.designationFacture,
-      facture: item.facture,
       livraison: item.livraison,
-      poste: "",
+      poste: item.poste,
+      receptionnaireCode: item.receptionnaireCode,
       article: item.article,
       designationArticle: item.designationArticle,
-      canalDistribution: "",
-      libelleCanal: item.libelleCanal,
-      categorieProduit: item.categorieProduit,
-      qteFactureeUgs: asNum(item.qteFactureeUgs),
-      codeClient: item.codeClient,
+      quantiteLivraison: asNum(item.quantiteLivraison),
+      dateMiseADispo: item.dateMiseADispo.slice(0, 10),
+      volume: asNum(item.volume),
       nomClient: item.nomClient,
-      ville: "",
-      uniteQteBase: item.uniteQteBase,
-      creditPrix: asNum(item.creditPrix),
-      valeurNette: asNum(item.valeurNette),
-      montantHt: asNum(item.montantHt),
-      montantTaxe: asNum(item.montantTaxe),
-      qteFactureeBase: 0,
-      uniteBase2: "L",
-      devise: item.devise,
-      conditionsPaiement: item.conditionsPaiement,
-      dateEcheance: null,
-      groupeClients: "",
-      designationGroupe: "",
-      secteurActivite: "",
-      zoneDistribution: "",
-      designationZone: "",
-      depot: item.depot,
-      pointExpedition: "",
-      uniteVente: "L",
-      denominateur: 1,
-      compteur: 1,
       transporterId: item.transporterId ?? null,
       transporterNom: item.transporterNom ?? "",
       camionId: item.camionId ?? null,
@@ -106,43 +78,15 @@ function getDefaultValues(item?: DeliveryDTO): DeliveryInput {
 
   const today = format(new Date(), "yyyy-MM-dd");
   return {
-    dateFacture: today,
-    dateSaisie: null,
-    dateReelleMs: null,
-    typeFacture: "ZB01",
-    designationFacture: "MBN Facture Comptant",
-    facture: "",
     livraison: "",
-    poste: "",
+    poste: "10",
+    receptionnaireCode: "",
     article: "1090000001",
     designationArticle: "GASOIL",
-    canalDistribution: "",
-    libelleCanal: "Retail",
-    categorieProduit: "AGO(Diesel)",
-    qteFactureeUgs: 0,
-    codeClient: "",
+    quantiteLivraison: 0,
+    dateMiseADispo: today,
+    volume: 0,
     nomClient: "",
-    ville: "",
-    uniteQteBase: "L",
-    creditPrix: 0,
-    valeurNette: 0,
-    montantHt: 0,
-    montantTaxe: 0,
-    qteFactureeBase: 0,
-    uniteBase2: "L",
-    devise: "XOF",
-    conditionsPaiement: "Paiement immédiat - MRS",
-    dateEcheance: null,
-    groupeClients: "",
-    designationGroupe: "",
-    secteurActivite: "",
-    zoneDistribution: "",
-    designationZone: "",
-    depot: "Depot Petrolier",
-    pointExpedition: "",
-    uniteVente: "L",
-    denominateur: 1,
-    compteur: 1,
     transporterId: null,
     transporterNom: "",
     camionId: null,
@@ -227,8 +171,7 @@ export function DeliveryFormDialog({
               : "Nouveau Bon de livraison (Delivery)"}
           </DialogTitle>
           <DialogDescription>
-            Clé unique : Client (Nom 1) + Désignation article + N° Bon de
-            livraison.
+            Clé unique : Nom réceptionnaire + Désignation + N° Livraison.
           </DialogDescription>
         </DialogHeader>
 
@@ -425,7 +368,35 @@ export function DeliveryFormDialog({
                   <FormItem>
                     <FormLabel>N° Bon de livraison (Livraison) *</FormLabel>
                     <FormControl>
-                      <Input {...field} placeholder="Ex: 706018240" />
+                      <Input {...field} placeholder="Ex: 706018322" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="poste"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Poste</FormLabel>
+                    <FormControl>
+                      <Input {...field} placeholder="Ex: 10" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="dateMiseADispo"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Date mise à disp. art. *</FormLabel>
+                    <FormControl>
+                      <Input {...field} type="date" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -437,7 +408,7 @@ export function DeliveryFormDialog({
                 name="nomClient"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Client (Nom 1) *</FormLabel>
+                    <FormLabel>Nom réceptionnaire des marchand. *</FormLabel>
                     <FormControl>
                       <Input {...field} placeholder="Ex: JENN SERVICE" />
                     </FormControl>
@@ -448,29 +419,12 @@ export function DeliveryFormDialog({
 
               <FormField
                 control={form.control}
-                name="codeClient"
+                name="receptionnaireCode"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Code Client</FormLabel>
+                    <FormLabel>Réceptionn.marchand.</FormLabel>
                     <FormControl>
                       <Input {...field} placeholder="Ex: 10014031" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="designationArticle"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Désignation article *</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        placeholder="Ex: GASOIL, ESSENCE SANS PLOMB, JET A1"
-                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -482,7 +436,7 @@ export function DeliveryFormDialog({
                 name="article"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Code Article</FormLabel>
+                    <FormLabel>Article</FormLabel>
                     <FormControl>
                       <Input {...field} placeholder="Ex: 1090000001" />
                     </FormControl>
@@ -493,14 +447,14 @@ export function DeliveryFormDialog({
 
               <FormField
                 control={form.control}
-                name="categorieProduit"
+                name="designationArticle"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Catégorie / Famille</FormLabel>
+                    <FormLabel>Désignation *</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Ex: AGO(Diesel), PMS(Petrol)"
+                        placeholder="Ex: GASOIL, ESSENCE SANS PLOMB"
                       />
                     </FormControl>
                     <FormMessage />
@@ -510,52 +464,10 @@ export function DeliveryFormDialog({
 
               <FormField
                 control={form.control}
-                name="facture"
+                name="quantiteLivraison"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>N° Facture</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="Ex: 848008857" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="dateFacture"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Date de la facture *</FormLabel>
-                    <FormControl>
-                      <Input {...field} type="date" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="typeFacture"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Type de facture</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="Ex: ZB01" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="qteFactureeUgs"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Qté facturée UGS</FormLabel>
+                    <FormLabel>Quantité livraison</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
@@ -573,152 +485,19 @@ export function DeliveryFormDialog({
 
               <FormField
                 control={form.control}
-                name="creditPrix"
+                name="volume"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Prix unitaire</FormLabel>
+                    <FormLabel>Volume</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
                         type="number"
-                        step="0.01"
+                        step="0.001"
                         onChange={(e) =>
                           field.onChange(Number.parseFloat(e.target.value) || 0)
                         }
                       />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="valeurNette"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Valeur nette (Total)</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        type="number"
-                        step="0.01"
-                        onChange={(e) =>
-                          field.onChange(Number.parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="montantHt"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Montant HT</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        type="number"
-                        step="0.01"
-                        onChange={(e) =>
-                          field.onChange(Number.parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="montantTaxe"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Montant Taxes</FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        type="number"
-                        step="0.01"
-                        onChange={(e) =>
-                          field.onChange(Number.parseFloat(e.target.value) || 0)
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="uniteQteBase"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Unité</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="L ou DR" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="libelleCanal"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Canal</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="Retail / C & I / Aviation" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="depot"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Dépôt</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="Ex: Depot Petrolier" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="conditionsPaiement"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Conditions de paiement</FormLabel>
-                    <FormControl>
-                      <Input {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="devise"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Devise</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder="XOF" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

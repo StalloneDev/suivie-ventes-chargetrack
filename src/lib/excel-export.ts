@@ -513,150 +513,147 @@ export async function exportDeliveryReportExcel(
   const nowLabel = format(new Date(), "dd/MM/yyyy à HH:mm", { locale: fr });
 
   const totalQte = items.reduce(
-    (s, i) => s + (parseFloat(i.qteFactureeUgs) || 0),
+    (s, i) => s + (parseFloat(i.quantiteLivraison) || 0),
     0,
   );
-  const totalCa = items.reduce(
-    (s, i) => s + (parseFloat(i.valeurNette) || 0),
-    0,
-  );
-  const totalHt = items.reduce(
-    (s, i) => s + (parseFloat(i.montantHt) || 0),
-    0,
-  );
-  const totalTaxes = items.reduce(
-    (s, i) => s + (parseFloat(i.montantTaxe) || 0),
+  const totalVol = items.reduce(
+    (s, i) => s + (parseFloat(i.volume) || 0),
     0,
   );
   const totalEcart = items.reduce(
     (s, i) => s + (parseFloat(i.ecartType) || 0),
     0,
   );
+  const livresCount = items.filter((i) => i.statut === "Livré").length;
 
   // Aggregate by product
   const byProd = new Map<
     string,
-    { count: number; qte: number; ht: number; tax: number; net: number }
+    { count: number; qte: number; vol: number; ecart: number }
   >();
   for (const item of items) {
     const cur = byProd.get(item.designationArticle) ?? {
       count: 0,
       qte: 0,
-      ht: 0,
-      tax: 0,
-      net: 0,
+      vol: 0,
+      ecart: 0,
     };
     cur.count += 1;
-    cur.qte += parseFloat(item.qteFactureeUgs) || 0;
-    cur.ht += parseFloat(item.montantHt) || 0;
-    cur.tax += parseFloat(item.montantTaxe) || 0;
-    cur.net += parseFloat(item.valeurNette) || 0;
+    cur.qte += parseFloat(item.quantiteLivraison) || 0;
+    cur.vol += parseFloat(item.volume) || 0;
+    cur.ecart += parseFloat(item.ecartType) || 0;
     byProd.set(item.designationArticle, cur);
   }
   const prodRows = Array.from(byProd.entries())
-    .sort((a, b) => b[1].net - a[1].net)
+    .sort((a, b) => b[1].qte - a[1].qte)
     .map(([prod, d]) => [
       prod,
       d.count,
       d.qte,
-      d.ht,
-      d.tax,
-      d.net,
-      totalCa > 0 ? Math.round((d.net / totalCa) * 1000) / 10 : 0,
+      d.vol,
+      d.ecart,
+      totalQte > 0 ? Math.round((d.qte / totalQte) * 1000) / 10 : 0,
     ]);
 
-  // Aggregate by canal
-  const byCanal = new Map<
-    string,
-    { count: number; qte: number; net: number }
-  >();
+  // Aggregate by status
+  const byStatus = new Map<string, { count: number; qte: number }>();
   for (const item of items) {
-    const canal = item.libelleCanal || "Non défini";
-    const cur = byCanal.get(canal) ?? { count: 0, qte: 0, net: 0 };
+    const cur = byStatus.get(item.statut) ?? { count: 0, qte: 0 };
     cur.count += 1;
-    cur.qte += parseFloat(item.qteFactureeUgs) || 0;
-    cur.net += parseFloat(item.valeurNette) || 0;
-    byCanal.set(canal, cur);
+    cur.qte += parseFloat(item.quantiteLivraison) || 0;
+    byStatus.set(item.statut, cur);
   }
-  const canalRows = Array.from(byCanal.entries())
-    .sort((a, b) => b[1].net - a[1].net)
-    .map(([canal, d]) => [canal, d.count, d.qte, d.net]);
+  const statusRows = Array.from(byStatus.entries()).map(([st, d]) => [
+    st,
+    d.count,
+    d.qte,
+  ]);
 
-  // Aggregate top clients
+  // Aggregate top réceptionnaires
   const byClient = new Map<
     string,
-    { count: number; qte: number; net: number }
+    { count: number; qte: number; vol: number; ecart: number }
   >();
   for (const item of items) {
-    const cur = byClient.get(item.nomClient) ?? { count: 0, qte: 0, net: 0 };
+    const cur = byClient.get(item.nomClient) ?? {
+      count: 0,
+      qte: 0,
+      vol: 0,
+      ecart: 0,
+    };
     cur.count += 1;
-    cur.qte += parseFloat(item.qteFactureeUgs) || 0;
-    cur.net += parseFloat(item.valeurNette) || 0;
+    cur.qte += parseFloat(item.quantiteLivraison) || 0;
+    cur.vol += parseFloat(item.volume) || 0;
+    cur.ecart += parseFloat(item.ecartType) || 0;
     byClient.set(item.nomClient, cur);
   }
   const clientRows = Array.from(byClient.entries())
-    .sort((a, b) => b[1].net - a[1].net)
+    .sort((a, b) => b[1].qte - a[1].qte)
     .slice(0, 15)
-    .map(([client, d]) => [client, d.count, d.qte, d.net]);
+    .map(([client, d]) => [client, d.count, d.qte, d.vol, d.ecart]);
 
   const summaryRows: (string | number)[][] = [
-    ["CHARGETRACKPRO — RAPPORT DES VENTES (DELIVERY)"],
+    ["CHARGETRACKPRO — RAPPORT DELIVERY (BONS DE LIVRAISON)"],
     ["Période analysée", options.periodLabel, "Généré le", nowLabel],
-    ["Nombre de livraisons", items.length, "Volume vendu (L)", totalQte],
-    ["Montant HT (XOF)", totalHt, "Taxes (XOF)", totalTaxes],
     [
-      "Chiffre d'affaires Net (XOF)",
-      totalCa,
-      "Écart-type cumulé (L)",
-      totalEcart,
+      "Nombre de livraisons",
+      items.length,
+      "Bons livrés",
+      `${livresCount} / ${items.length}`,
     ],
+    ["Quantité totale livraison", totalQte, "Volume cumulé", totalVol],
+    ["Écart-type cumulé (L)", totalEcart, "Réceptionnaires", byClient.size],
     [],
-    ["VENTES PAR PRODUIT"],
+    ["LIVRAISONS PAR PRODUIT"],
     [
-      "Produit",
+      "Désignation",
       "Livraisons",
-      "Quantité",
-      "Montant HT (XOF)",
-      "Taxes (XOF)",
-      "Valeur nette (XOF)",
-      "Part CA (%)",
+      "Quantité livraison",
+      "Volume",
+      "Écart-type (L)",
+      "Part (%)",
     ],
     ...prodRows,
-    ["TOTAL", items.length, totalQte, totalHt, totalTaxes, totalCa, 100],
+    ["TOTAL", items.length, totalQte, totalVol, totalEcart, 100],
     [],
-    ["VENTES PAR CANAL DE DISTRIBUTION"],
-    ["Canal", "Livraisons", "Quantité", "Valeur nette (XOF)"],
-    ...canalRows,
+    ["SYNTHÈSE PAR STATUT"],
+    ["Statut", "Livraisons", "Quantité livraison"],
+    ...statusRows,
     [],
-    ["TOP CLIENTS (JUSQU'À 15)"],
-    ["Client (Nom 1)", "Livraisons", "Quantité", "Valeur nette (XOF)"],
+    ["TOP RÉCEPTIONNAIRES (JUSQU'À 15)"],
+    [
+      "Nom réceptionnaire",
+      "Livraisons",
+      "Quantité livraison",
+      "Volume",
+      "Écart-type (L)",
+    ],
     ...clientRows,
   ];
 
   const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
   summarySheet["!cols"] = [
-    { wch: 32 },
-    { wch: 18 },
-    { wch: 18 },
+    { wch: 36 },
+    { wch: 20 },
     { wch: 22 },
     { wch: 20 },
-    { wch: 24 },
+    { wch: 18 },
     { wch: 14 },
   ];
 
   const prodHeaderRow = 8;
   const prodStartRow = 9;
   const prodTotalRow = prodStartRow + prodRows.length;
-  const canalSecRow = prodTotalRow + 2;
-  const canalStartRow = canalSecRow + 2;
-  const clientSecRow = canalStartRow + canalRows.length + 1;
+  const statusSecRow = prodTotalRow + 2;
+  const statusStartRow = statusSecRow + 2;
+  const clientSecRow = statusStartRow + statusRows.length + 1;
   const clientStartRow = clientSecRow + 2;
 
   summarySheet["!merges"] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
-    { s: { r: 6, c: 0 }, e: { r: 6, c: 6 } },
-    { s: { r: canalSecRow - 1, c: 0 }, e: { r: canalSecRow - 1, c: 3 } },
-    { s: { r: clientSecRow - 1, c: 0 }, e: { r: clientSecRow - 1, c: 3 } },
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
+    { s: { r: 6, c: 0 }, e: { r: 6, c: 5 } },
+    { s: { r: statusSecRow - 1, c: 0 }, e: { r: statusSecRow - 1, c: 2 } },
+    { s: { r: clientSecRow - 1, c: 0 }, e: { r: clientSecRow - 1, c: 4 } },
   ];
   summarySheet["!rows"] = summaryRows.map((_, i) => ({
     hpt: i === 0 ? 32 : i === 6 ? 24 : 20,
@@ -673,7 +670,7 @@ export async function exportDeliveryReportExcel(
       font: { bold: true, color: { rgb: "0F172A" } },
       fill: { fgColor: { rgb: COLORS.white } },
       border: baseBorder,
-      numFmt: r >= 4 ? '#,##0.00 "XOF"' : undefined,
+      numFmt: r >= 4 ? "#,##0.000" : undefined,
       alignment: { horizontal: r >= 3 ? "right" : "left" },
     });
     styleCell(summarySheet, `C${r}`, {
@@ -685,13 +682,13 @@ export async function exportDeliveryReportExcel(
       font: { bold: true, color: { rgb: "0F172A" } },
       fill: { fgColor: { rgb: COLORS.white } },
       border: baseBorder,
-      numFmt: r >= 3 ? "#,##0.00" : undefined,
+      numFmt: r === 4 ? "#,##0.000" : undefined,
       alignment: { horizontal: r >= 3 ? "right" : "left" },
     });
   }
 
   styleCell(summarySheet, "A7", sectionBannerStyle);
-  for (let c = 0; c < 7; c++) {
+  for (let c = 0; c < 6; c++) {
     styleCell(summarySheet, `${colLetter(c)}${prodHeaderRow}`, tableHeaderStyle);
   }
   prodRows.forEach((row, idx) => {
@@ -704,76 +701,61 @@ export async function exportDeliveryReportExcel(
       ...baseRow,
       alignment: { horizontal: "center" },
     });
-    styleCell(summarySheet, `C${rNum}`, {
-      ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-    });
-    styleCell(summarySheet, `D${rNum}`, {
-      ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-    });
-    styleCell(summarySheet, `E${rNum}`, {
-      ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-    });
+    ["C", "D", "E"].forEach((col) =>
+      styleCell(summarySheet, `${col}${rNum}`, {
+        ...baseRow,
+        numFmt: "#,##0.000",
+        alignment: { horizontal: "right" },
+      }),
+    );
     styleCell(summarySheet, `F${rNum}`, {
-      ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-      font: { bold: true, color: { rgb: "0F172A" } },
-    });
-    styleCell(summarySheet, `G${rNum}`, {
       ...baseRow,
       numFmt: '0.0"%"',
       alignment: { horizontal: "right" },
     });
   });
 
-  for (let c = 0; c < 7; c++) {
+  for (let c = 0; c < 6; c++) {
     styleCell(summarySheet, `${colLetter(c)}${prodTotalRow}`, totalRowStyle);
   }
   styleCell(summarySheet, `B${prodTotalRow}`, {
     ...totalRowStyle,
     alignment: { horizontal: "center" },
   });
-  ["C", "D", "E", "F"].forEach((col) =>
+  ["C", "D", "E"].forEach((col) =>
     styleCell(summarySheet, `${col}${prodTotalRow}`, {
       ...totalRowStyle,
-      numFmt: "#,##0.00",
+      numFmt: "#,##0.000",
       alignment: { horizontal: "right" },
     }),
   );
 
-  styleCell(summarySheet, `A${canalSecRow}`, sectionBannerStyle);
-  ["A", "B", "C", "D"].forEach((col) =>
-    styleCell(summarySheet, `${col}${canalSecRow + 1}`, tableHeaderStyle),
+  styleCell(summarySheet, `A${statusSecRow}`, sectionBannerStyle);
+  ["A", "B", "C"].forEach((col) =>
+    styleCell(summarySheet, `${col}${statusSecRow + 1}`, tableHeaderStyle),
   );
-  canalRows.forEach((_, idx) => {
-    const rNum = canalStartRow + idx;
+  statusRows.forEach((row, idx) => {
+    const rNum = statusStartRow + idx;
     const bg = idx % 2 === 0 ? COLORS.white : COLORS.zebraLight;
     const baseRow = { fill: { fgColor: { rgb: bg } }, border: baseBorder };
-    styleCell(summarySheet, `A${rNum}`, baseRow);
+    styleCell(summarySheet, `A${rNum}`, {
+      ...baseRow,
+      ...statusBadgeStyle(String(row[0])),
+      alignment: { horizontal: "center" },
+    });
     styleCell(summarySheet, `B${rNum}`, {
       ...baseRow,
       alignment: { horizontal: "center" },
     });
     styleCell(summarySheet, `C${rNum}`, {
       ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-    });
-    styleCell(summarySheet, `D${rNum}`, {
-      ...baseRow,
-      numFmt: '#,##0.00 "XOF"',
+      numFmt: "#,##0.000",
       alignment: { horizontal: "right" },
     });
   });
 
   styleCell(summarySheet, `A${clientSecRow}`, sectionBannerStyle);
-  ["A", "B", "C", "D"].forEach((col) =>
+  ["A", "B", "C", "D", "E"].forEach((col) =>
     styleCell(summarySheet, `${col}${clientSecRow + 1}`, tableHeaderStyle),
   );
   clientRows.forEach((_, idx) => {
@@ -785,62 +767,41 @@ export async function exportDeliveryReportExcel(
       ...baseRow,
       alignment: { horizontal: "center" },
     });
-    styleCell(summarySheet, `C${rNum}`, {
-      ...baseRow,
-      numFmt: "#,##0.00",
-      alignment: { horizontal: "right" },
-    });
-    styleCell(summarySheet, `D${rNum}`, {
-      ...baseRow,
-      numFmt: '#,##0.00 "XOF"',
-      alignment: { horizontal: "right" },
-    });
+    ["C", "D", "E"].forEach((col) =>
+      styleCell(summarySheet, `${col}${rNum}`, {
+        ...baseRow,
+        numFmt: "#,##0.000",
+        alignment: { horizontal: "right" },
+      }),
+    );
   });
 
-  // Sheet 2: Detail des ventes
+  // Sheet 2: Detail des livraisons
   const detailHeaders = [
-    "Date facture",
-    "N° Livraison",
-    "N° Facture",
-    "Type",
-    "Client (Nom 1)",
+    "Livraison",
+    "Poste",
+    "Réceptionn.marchand.",
     "Article",
-    "Désignation article",
-    "Catégorie",
-    "Canal",
-    "Qté facturée",
-    "Unité",
-    "Prix unit.",
-    "Montant HT",
-    "Taxes",
-    "Valeur nette",
-    "Devise",
-    "Conditions paiement",
-    "Dépôt",
+    "Désignation",
+    "Quantité livraison",
+    "Date mise à disp.art",
+    "Volume",
+    "Nom réceptionnaire des marchand.",
     "Transporteur",
     "Camion",
     "Statut",
     "Écart-type (L)",
   ];
   const detailDataRows = items.map((i) => [
-    fmtDateStr(i.dateFacture),
     i.livraison,
-    i.facture,
-    i.typeFacture,
-    i.nomClient,
+    i.poste,
+    i.receptionnaireCode,
     i.article,
     i.designationArticle,
-    i.categorieProduit,
-    i.libelleCanal,
-    parseFloat(i.qteFactureeUgs) || 0,
-    i.uniteQteBase,
-    parseFloat(i.creditPrix) || 0,
-    parseFloat(i.montantHt) || 0,
-    parseFloat(i.montantTaxe) || 0,
-    parseFloat(i.valeurNette) || 0,
-    i.devise,
-    i.conditionsPaiement,
-    i.depot,
+    parseFloat(i.quantiteLivraison) || 0,
+    fmtDateStr(i.dateMiseADispo),
+    parseFloat(i.volume) || 0,
+    i.nomClient,
     i.transporterNom || "",
     i.camionMatricule || "",
     i.statut,
@@ -855,18 +816,9 @@ export async function exportDeliveryReportExcel(
       "",
       "",
       `${items.length} ligne(s)`,
-      "",
-      "",
-      "",
-      "",
       totalQte,
       "",
-      "",
-      totalHt,
-      totalTaxes,
-      totalCa,
-      "XOF",
-      "",
+      totalVol,
       "",
       "",
       "",
@@ -877,31 +829,22 @@ export async function exportDeliveryReportExcel(
 
   const detailSheet = XLSX.utils.aoa_to_sheet(detailSheetRows);
   detailSheet["!cols"] = [
-    { wch: 13 },
     { wch: 14 },
-    { wch: 13 },
     { wch: 8 },
-    { wch: 30 },
-    { wch: 13 },
+    { wch: 20 },
+    { wch: 14 },
     { wch: 24 },
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 14 },
-    { wch: 7 },
-    { wch: 12 },
-    { wch: 16 },
-    { wch: 15 },
-    { wch: 17 },
-    { wch: 8 },
-    { wch: 26 },
     { wch: 18 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 36 },
     { wch: 22 },
     { wch: 16 },
-    { wch: 13 },
+    { wch: 14 },
     { wch: 14 },
   ];
   detailSheet["!autofilter"] = {
-    ref: `A1:V${Math.max(1, detailDataRows.length + 1)}`,
+    ref: `A1:M${Math.max(1, detailDataRows.length + 1)}`,
   };
   detailSheet["!rows"] = detailSheetRows.map((_, i) => ({
     hpt: i === 0 ? 28 : 20,
@@ -917,18 +860,18 @@ export async function exportDeliveryReportExcel(
     for (let c = 0; c < detailHeaders.length; c++) {
       styleCell(detailSheet, `${colLetter(c)}${rNum}`, baseRow);
     }
-    const badge = productBadgeStyle(String(row[6]));
-    if (badge) styleCell(detailSheet, `G${rNum}`, { ...baseRow, ...badge });
-    ["J", "L", "M", "N", "O", "V"].forEach((col) =>
+    const badge = productBadgeStyle(String(row[4]));
+    if (badge) styleCell(detailSheet, `E${rNum}`, { ...baseRow, ...badge });
+    ["F", "H", "M"].forEach((col) =>
       styleCell(detailSheet, `${col}${rNum}`, {
         ...baseRow,
-        numFmt: "#,##0.00",
+        numFmt: "#,##0.000",
         alignment: { horizontal: "right" },
       }),
     );
-    styleCell(detailSheet, `U${rNum}`, {
+    styleCell(detailSheet, `L${rNum}`, {
       ...baseRow,
-      ...statusBadgeStyle(String(row[20])),
+      ...statusBadgeStyle(String(row[11])),
       alignment: { horizontal: "center" },
     });
   });
@@ -937,16 +880,16 @@ export async function exportDeliveryReportExcel(
   for (let c = 0; c < detailHeaders.length; c++) {
     styleCell(detailSheet, `${colLetter(c)}${detTotalRow}`, totalRowStyle);
   }
-  ["J", "M", "N", "O", "V"].forEach((col) =>
+  ["F", "H", "M"].forEach((col) =>
     styleCell(detailSheet, `${col}${detTotalRow}`, {
       ...totalRowStyle,
-      numFmt: "#,##0.00",
+      numFmt: "#,##0.000",
       alignment: { horizontal: "right" },
     }),
   );
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, summarySheet, "Résumé des ventes");
-  XLSX.utils.book_append_sheet(wb, detailSheet, "Détail des ventes");
+  XLSX.utils.book_append_sheet(wb, summarySheet, "Résumé Delivery");
+  XLSX.utils.book_append_sheet(wb, detailSheet, "Détail des livraisons");
   XLSX.writeFile(wb, options.filename);
 }

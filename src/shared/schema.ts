@@ -85,43 +85,23 @@ export interface SupplyDTO {
 }
 
 export const deliveryInputSchema = z.object({
-  dateFacture: dateStringSchema,
-  dateSaisie: z.string().nullable().optional().default(null),
-  dateReelleMs: z.string().nullable().optional().default(null),
-  typeFacture: z.string().default("ZB01"),
-  designationFacture: z.string().default(""),
-  facture: z.string().default(""),
   livraison: z.string().min(1, "Le numéro de livraison est requis"),
   poste: z.string().default("10"),
+  receptionnaireCode: z.string().default(""),
   article: z.string().default(""),
   designationArticle: z.string().min(1, "La désignation article est requise"),
-  canalDistribution: z.string().default(""),
-  libelleCanal: z.string().default(""),
-  categorieProduit: z.string().default(""),
-  qteFactureeUgs: z.coerce.number().default(0),
-  codeClient: z.string().default(""),
-  nomClient: z.string().min(1, "Le nom du client (Nom 1) est requis"),
-  ville: z.string().default(""),
-  uniteQteBase: z.string().default("L"),
-  creditPrix: z.coerce.number().default(0),
-  valeurNette: z.coerce.number().default(0),
-  montantHt: z.coerce.number().default(0),
-  montantTaxe: z.coerce.number().default(0),
-  qteFactureeBase: z.coerce.number().default(0),
-  uniteBase2: z.string().default("L"),
-  devise: z.string().default("XOF"),
-  conditionsPaiement: z.string().default(""),
-  dateEcheance: z.string().nullable().optional().default(null),
-  groupeClients: z.string().default(""),
-  designationGroupe: z.string().default(""),
-  secteurActivite: z.string().default(""),
-  zoneDistribution: z.string().default(""),
-  designationZone: z.string().default(""),
-  depot: z.string().default(""),
-  pointExpedition: z.string().default(""),
-  uniteVente: z.string().default("L"),
-  denominateur: z.coerce.number().int().default(1),
-  compteur: z.coerce.number().int().default(1),
+  quantiteLivraison: z.coerce
+    .number()
+    .nonnegative("La quantité livraison doit être positive ou nulle")
+    .default(0),
+  dateMiseADispo: dateStringSchema,
+  volume: z.coerce
+    .number()
+    .nonnegative("Le volume doit être positif ou nul")
+    .default(0),
+  nomClient: z
+    .string()
+    .min(1, "Le nom du réceptionnaire des marchandises est requis"),
   transporterId: z.string().nullable().optional().default(null),
   transporterNom: z.string().optional().default(""),
   camionId: z.string().nullable().optional().default(null),
@@ -134,43 +114,15 @@ export type DeliveryInput = z.infer<typeof deliveryInputSchema>;
 
 export interface DeliveryDTO {
   id: string;
-  dateFacture: string;
-  dateSaisie: string | null;
-  dateReelleMs: string | null;
-  typeFacture: string;
-  designationFacture: string;
-  facture: string;
   livraison: string;
   poste: string;
+  receptionnaireCode: string;
   article: string;
   designationArticle: string;
-  canalDistribution: string;
-  libelleCanal: string;
-  categorieProduit: string;
-  qteFactureeUgs: string;
-  codeClient: string;
+  quantiteLivraison: string;
+  dateMiseADispo: string;
+  volume: string;
   nomClient: string;
-  ville: string;
-  uniteQteBase: string;
-  creditPrix: string;
-  valeurNette: string;
-  montantHt: string;
-  montantTaxe: string;
-  qteFactureeBase: string;
-  uniteBase2: string;
-  devise: string;
-  conditionsPaiement: string;
-  dateEcheance: string | null;
-  groupeClients: string;
-  designationGroupe: string;
-  secteurActivite: string;
-  zoneDistribution: string;
-  designationZone: string;
-  depot: string;
-  pointExpedition: string;
-  uniteVente: string;
-  denominateur: number;
-  compteur: number;
   transporterId: string | null;
   transporterNom: string;
   camionId: string | null;

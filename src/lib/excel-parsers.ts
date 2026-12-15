@@ -84,6 +84,15 @@ function toStr(value: unknown): string {
   return String(value).trim();
 }
 
+function normalizeHeader(value: unknown): string {
+  return toStr(value)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 export function parseBonDeCommandeWorkbook(buffer: ArrayBuffer): SupplyInput[] {
   const wb = XLSX.read(new Uint8Array(buffer), {
     type: "array",
@@ -164,12 +173,36 @@ export function parseBonDeLivraisonWorkbook(
 
   if (rows.length <= 1) return [];
 
-  const headerRow = (rows[0] || []).map((c) => toStr(c).toLowerCase());
-  const hasLivraison = headerRow.some((h) => h === "livraison");
-  const hasNom1 = headerRow.some((h) => h === "nom 1");
-  if (!hasLivraison || !hasNom1) {
+  const headers = (rows[0] || []).map(normalizeHeader);
+  const findCol = (predicate: (h: string) => boolean) =>
+    headers.findIndex(predicate);
+
+  const colLivraison = findCol((h) => h === "livraison");
+  const colPoste = findCol((h) => h === "poste");
+  const colReceptionnaireCode = findCol(
+    (h) => h.includes("receptionn") && !h.includes("nom"),
+  );
+  const colArticle = findCol((h) => h === "article" || h === "code article");
+  const colDesignation = findCol(
+    (h) => h === "designation" || h === "designation article",
+  );
+  const colQuantite = findCol(
+    (h) =>
+      h === "quantite livraison" ||
+      (h.includes("quantite") && h.includes("livraison")),
+  );
+  const colDateMiseADispo = findCol(
+    (h) => h.includes("date mise") || h.includes("disp"),
+  );
+  // Strict match so "Unité de volume" is ignored while "Volume" is captured
+  const colVolume = findCol((h) => h === "volume");
+  const colNomClient = findCol(
+    (h) => (h.includes("nom") && h.includes("receptionn")) || h === "nom 1",
+  );
+
+  if (colLivraison === -1 || colDesignation === -1 || colNomClient === -1) {
     throw new Error(
-      "Format invalide : veuillez importer le fichier Excel 'Bon de livraison' (colonnes 'Livraison' et 'Nom 1' requises).",
+      "Format invalide : veuillez importer le fichier Excel 'Bon de livraison' (colonnes 'Livraison', 'Désignation' et 'Nom réceptionnaire des marchand.' requises).",
     );
   }
 
@@ -180,52 +213,29 @@ export function parseBonDeLivraisonWorkbook(
     const row = rows[i];
     if (!Array.isArray(row)) continue;
 
-    const livraison = toStr(row[6]);
-    const designationArticle = toStr(row[9]);
-    const nomClient = toStr(row[15]);
+    const livraison = toStr(row[colLivraison]);
+    const designationArticle = toStr(row[colDesignation]);
+    const nomClient = toStr(row[colNomClient]);
 
     if (!livraison || !designationArticle || !nomClient) continue;
 
-    const dateFacture = parseSapExcelDate(row[0], today) ?? today;
+    const dateMiseADispo =
+      colDateMiseADispo !== -1
+        ? (parseSapExcelDate(row[colDateMiseADispo], today) ?? today)
+        : today;
 
     items.push({
-      dateFacture,
-      dateSaisie: null,
-      dateReelleMs: null,
-      typeFacture: toStr(row[3]),
-      designationFacture: toStr(row[4]),
-      facture: toStr(row[5]),
       livraison,
-      poste: "",
-      article: toStr(row[8]),
+      poste: colPoste !== -1 ? toStr(row[colPoste]) || "10" : "10",
+      receptionnaireCode:
+        colReceptionnaireCode !== -1 ? toStr(row[colReceptionnaireCode]) : "",
+      article: colArticle !== -1 ? toStr(row[colArticle]) : "",
       designationArticle,
-      canalDistribution: "",
-      libelleCanal: toStr(row[11]),
-      categorieProduit: toStr(row[12]),
-      qteFactureeUgs: toNum(row[13], 0),
-      codeClient: toStr(row[14]),
+      quantiteLivraison:
+        colQuantite !== -1 ? Math.max(0, toNum(row[colQuantite], 0)) : 0,
+      dateMiseADispo,
+      volume: colVolume !== -1 ? Math.max(0, toNum(row[colVolume], 0)) : 0,
       nomClient,
-      ville: "",
-      uniteQteBase: toStr(row[18]) || "L",
-      creditPrix: toNum(row[19], 0),
-      valeurNette: toNum(row[20], 0),
-      montantHt: toNum(row[21], 0),
-      montantTaxe: toNum(row[22], 0),
-      qteFactureeBase: 0,
-      uniteBase2: "L",
-      devise: toStr(row[25]) || "XOF",
-      conditionsPaiement: toStr(row[26]),
-      dateEcheance: null,
-      groupeClients: "",
-      designationGroupe: "",
-      secteurActivite: "",
-      zoneDistribution: "",
-      designationZone: "",
-      depot: toStr(row[33]),
-      pointExpedition: "",
-      uniteVente: "L",
-      denominateur: 1,
-      compteur: 1,
       transporterId: null,
       transporterNom: "",
       camionId: null,

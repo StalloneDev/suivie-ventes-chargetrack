@@ -106,61 +106,25 @@ export const delivery = pgTable(
     id: varchar("id")
       .primaryKey()
       .default(sql`gen_random_uuid()`),
-    dateFacture: pgDate("date_facture").notNull(),
-    dateSaisie: pgDate("date_saisie"),
-    dateReelleMs: pgDate("date_reelle_ms"),
-    typeFacture: text("type_facture").notNull().default(""),
-    designationFacture: text("designation_facture").notNull().default(""),
-    facture: text("facture").notNull().default(""),
     livraison: text("livraison").notNull(),
-    poste: text("poste").notNull().default(""),
+    poste: text("poste").notNull().default("10"),
+    receptionnaireCode: text("receptionnaire_code").notNull().default(""),
     article: text("article").notNull().default(""),
     designationArticle: text("designation_article").notNull(),
-    canalDistribution: text("canal_distribution").notNull().default(""),
-    libelleCanal: text("libelle_canal").notNull().default(""),
-    categorieProduit: text("categorie_produit").notNull().default(""),
-    qteFactureeUgs: decimal("qte_facturee_ugs", {
+    quantiteLivraison: decimal("quantite_livraison", {
       precision: 14,
       scale: 3,
     })
       .notNull()
       .default("0"),
-    codeClient: text("code_client").notNull().default(""),
+    dateMiseADispo: pgDate("date_mise_a_dispo").notNull(),
+    volume: decimal("volume", {
+      precision: 14,
+      scale: 3,
+    })
+      .notNull()
+      .default("0"),
     nomClient: text("nom_client").notNull(),
-    ville: text("ville").notNull().default(""),
-    uniteQteBase: text("unite_qte_base").notNull().default("L"),
-    creditPrix: decimal("credit_prix", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
-    valeurNette: decimal("valeur_nette", { precision: 16, scale: 2 })
-      .notNull()
-      .default("0"),
-    montantHt: decimal("montant_ht", { precision: 16, scale: 2 })
-      .notNull()
-      .default("0"),
-    montantTaxe: decimal("montant_taxe", { precision: 16, scale: 2 })
-      .notNull()
-      .default("0"),
-    qteFactureeBase: decimal("qte_facturee_base", {
-      precision: 14,
-      scale: 3,
-    })
-      .notNull()
-      .default("0"),
-    uniteBase2: text("unite_base_2").notNull().default("L"),
-    devise: text("devise").notNull().default("XOF"),
-    conditionsPaiement: text("conditions_paiement").notNull().default(""),
-    dateEcheance: pgDate("date_echeance"),
-    groupeClients: text("groupe_clients").notNull().default(""),
-    designationGroupe: text("designation_groupe").notNull().default(""),
-    secteurActivite: text("secteur_activite").notNull().default(""),
-    zoneDistribution: text("zone_distribution").notNull().default(""),
-    designationZone: text("designation_zone").notNull().default(""),
-    depot: text("depot").notNull().default(""),
-    pointExpedition: text("point_expedition").notNull().default(""),
-    uniteVente: text("unite_vente").notNull().default("L"),
-    denominateur: integer("denominateur").notNull().default(1),
-    compteur: integer("compteur").notNull().default(1),
     transporterId: varchar("transporter_id").references(
       () => transporters.id,
       { onDelete: "set null" },
