@@ -31,3 +31,49 @@ export function compareDocNumberDesc(a: string, b: string): number {
   }
   return docNumberCollator.compare(sb, sa);
 }
+
+/**
+ * Returns the current local year-month key in YYYY-MM format.
+ */
+export function getCurrentMonthKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+/**
+ * Collects unique YYYY-MM month strings from ISO dates (always including currentMonth) sorted descending.
+ */
+export function extractMonthOptions(
+  dates: string[],
+  currentMonth: string,
+): string[] {
+  const set = new Set<string>();
+  set.add(currentMonth);
+  for (const raw of dates) {
+    const ym = raw.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) {
+      set.add(ym);
+    }
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+/**
+ * Formats a YYYY-MM key as a French month label, marking the current month.
+ */
+export function formatMonthOptionLabel(
+  ym: string,
+  currentMonth: string,
+): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 1, 1);
+  const label = d.toLocaleDateString("fr-FR", {
+    month: "long",
+    year: "numeric",
+  });
+  const capitalized = label.charAt(0).toUpperCase() + label.slice(1);
+  return ym === currentMonth ? `${capitalized} (Mois en cours)` : capitalized;
+}

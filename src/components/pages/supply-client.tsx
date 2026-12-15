@@ -10,8 +10,18 @@ import {
   Pencil,
   Trash2,
   Check,
+  CheckCircle2,
   Loader2,
+  Calendar,
 } from "lucide-react";
+import {
+  endOfWeek,
+  format,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+} from "date-fns";
+import { fr } from "date-fns/locale";
 import type { SupplyDTO, SupplyStatut } from "@/shared/schema";
 import {
   deleteSupplyAction,
@@ -21,7 +31,12 @@ import {
 } from "@/actions/supply";
 import { parseBonDeCommandeWorkbook } from "@/lib/excel-parsers";
 import { exportSupplyExcel } from "@/lib/excel-export";
-import { compareDocNumberDesc } from "@/lib/utils";
+import {
+  compareDocNumberDesc,
+  extractMonthOptions,
+  formatMonthOptionLabel,
+  getCurrentMonthKey,
+} from "@/lib/utils";
 import { ProtectedNav } from "@/components/protected-nav";
 import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
@@ -34,6 +49,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -66,6 +82,8 @@ interface SupplyClientProps {
   initialItems: SupplyDTO[];
   username: string;
 }
+
+type SupplyReportMode = "month" | "period" | "week" | "day" | "all";
 
 const fmtNum = (val: string | number, decimals = 0) => {
   const n = typeof val === "string" ? parseFloat(val) : val;
@@ -114,8 +132,33 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
   const [filterDocumentAchat, setFilterDocumentAchat] = useState("");
   const [filterStatut, setFilterStatut] = useState("all");
   const [filterProduit, setFilterProduit] = useState("all");
+  const [filterMonth, setFilterMonth] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
+
+  const [reportMode, setReportMode] = useState<SupplyReportMode>("month");
+  const [reportMonth, setReportMonth] = useState(() =>
+    format(new Date(), "yyyy-MM"),
+  );
+  const [reportDate, setReportDate] = useState(() =>
+    format(new Date(), "yyyy-MM-dd"),
+  );
+  const [reportStartDate, setReportStartDate] = useState(() =>
+    format(startOfMonth(new Date()), "yyyy-MM-dd"),
+  );
+  const [reportEndDate, setReportEndDate] = useState(() =>
+    format(new Date(), "yyyy-MM-dd"),
+  );
+
+  const currentMonth = useMemo(() => getCurrentMonthKey(), []);
+  const monthOptions = useMemo(
+    () =>
+      extractMonthOptions(
+        items.map((i) => i.dateDocument),
+        currentMonth,
+      ),
+    [items, currentMonth],
+  );
 
   const designations = useMemo(
     () => Array.from(new Set(items.map((i) => i.designation))).sort(),
@@ -139,10 +182,26 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
           filterStatut === "all" || item.statut === filterStatut;
         const matchProduit =
           filterProduit === "all" || item.designation === filterProduit;
-        return matchSearch && matchDocAchat && matchStatut && matchProduit;
+        const matchMonth =
+          filterMonth === "all" ||
+          item.dateDocument.slice(0, 7) === filterMonth;
+        return (
+          matchSearch &&
+          matchDocAchat &&
+          matchStatut &&
+          matchProduit &&
+          matchMonth
+        );
       })
       .sort((a, b) => compareDocNumberDesc(a.documentAchat, b.documentAchat));
-  }, [items, search, filterDocumentAchat, filterStatut, filterProduit]);
+  }, [
+    items,
+    search,
+    filterDocumentAchat,
+    filterStatut,
+    filterProduit,
+    filterMonth,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const paginated = useMemo(
@@ -152,21 +211,25 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [search, filterDocumentAchat, filterStatut, filterProduit]);
+  }, [search, filterDocumentAchat, filterStatut, filterProduit, filterMonth]);
 
   const stats = useMemo(() => {
     const totalQte = filtered.reduce(
       (s, i) => s + (parseFloat(i.quantiteCommande) || 0),
       0,
     );
-    const resteALivrer = filtered.reduce(
+    const quantiteTraitee = filtered.reduce(
       (s, i) =>
         s +
-        (i.statut === "Traité" || i.migo
-          ? 0
-          : parseFloat(i.resteALivrerQte) || 0),
+        (i.statut === "Déposé" || i.statut === "Traité"
+          ? parseFloat(i.quantiteCommande) || 0
+          : 0),
       0,
     );
+    const resteALivrer = Math.max(0, totalQte - quantiteTraitee);
+    const deposeOuTraiteCount = filtered.filter(
+      (i) => i.statut === "Déposé" || i.statut === "Traité",
+    ).length;
     const migoCount = filtered.filter((i) => i.migo).length;
     const enAttenteCount = filtered.filter(
       (i) => i.statut === "En attente",
@@ -175,11 +238,45 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
     return {
       totalDocs: filtered.length,
       totalQte,
+      quantiteTraitee,
+      deposeOuTraiteCount,
       resteALivrer,
       migoCount,
       enAttenteCount,
     };
   }, [filtered]);
+
+  const reportRangePreview = useMemo(() => {
+    if (reportMode === "all") return "Tous les bons de commande filtrés";
+    if (reportMode === "day") {
+      const d = parseISO(reportDate);
+      return Number.isNaN(d.getTime())
+        ? reportDate
+        : `Journée du ${format(d, "dd MMMM yyyy", { locale: fr })}`;
+    }
+    if (reportMode === "week") {
+      const d = parseISO(reportDate);
+      if (Number.isNaN(d.getTime())) return reportDate;
+      const wStart = startOfWeek(d, { weekStartsOn: 1 });
+      const wEnd = endOfWeek(d, { weekStartsOn: 1 });
+      return `Semaine du ${format(wStart, "dd/MM/yyyy")} au ${format(wEnd, "dd/MM/yyyy")}`;
+    }
+    if (reportMode === "period") {
+      const fromLabel = reportStartDate ? fmtDate(reportStartDate) : "Début";
+      const toLabel = reportEndDate ? fmtDate(reportEndDate) : "Aujourd'hui";
+      return `Période du ${fromLabel} au ${toLabel}`;
+    }
+    const mDate = parseISO(`${reportMonth}-01`);
+    return Number.isNaN(mDate.getTime())
+      ? reportMonth
+      : `Mois de ${format(mDate, "MMMM yyyy", { locale: fr })}`;
+  }, [
+    reportMode,
+    reportMonth,
+    reportDate,
+    reportStartDate,
+    reportEndDate,
+  ]);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -223,20 +320,24 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
     }
   };
 
+  const buildFilterSummary = (extra?: string) => {
+    const parts: string[] = [];
+    if (extra) parts.push(extra);
+    if (filterMonth !== "all") {
+      parts.push(`Mois: ${formatMonthOptionLabel(filterMonth, currentMonth)}`);
+    }
+    if (filterDocumentAchat.trim())
+      parts.push(`Document d'achat: "${filterDocumentAchat.trim()}"`);
+    if (filterStatut !== "all") parts.push(`Statut: ${filterStatut}`);
+    if (filterProduit !== "all") parts.push(`Produit: ${filterProduit}`);
+    if (search.trim()) parts.push(`Recherche: "${search.trim()}"`);
+    return parts.length > 0 ? parts.join(" • ") : "Tous les bons de commande";
+  };
+
   const handleExport = async () => {
     setExporting(true);
     try {
-      const parts: string[] = [];
-      if (filterDocumentAchat.trim())
-        parts.push(`Document d'achat: "${filterDocumentAchat.trim()}"`);
-      if (filterStatut !== "all") parts.push(`Statut: ${filterStatut}`);
-      if (filterProduit !== "all") parts.push(`Produit: ${filterProduit}`);
-      if (search.trim()) parts.push(`Recherche: "${search.trim()}"`);
-
-      await exportSupplyExcel(
-        filtered,
-        parts.length > 0 ? parts.join(" • ") : "Tous les bons de commande",
-      );
+      await exportSupplyExcel(filtered, buildFilterSummary());
       toast({
         title: "Export Excel généré",
         description: "Rapport Supply (2 onglets) téléchargé.",
@@ -245,6 +346,87 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
       toast({
         title: "Erreur d'export",
         description: err?.message || "Impossible de générer le fichier Excel",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportReport = async () => {
+    setExporting(true);
+    try {
+      let reportItems = filtered;
+      let filename = `rapport_supply_complet_${format(new Date(), "yyyy-MM-dd")}.xlsx`;
+
+      if (reportMode === "period") {
+        if (
+          reportStartDate &&
+          reportEndDate &&
+          reportStartDate > reportEndDate
+        ) {
+          toast({
+            title: "Période invalide",
+            description:
+              "La date de début doit être antérieure ou égale à la date de fin.",
+            variant: "destructive",
+          });
+          return;
+        }
+        reportItems = filtered.filter((i) => {
+          const dt = i.dateDocument.slice(0, 10);
+          if (reportStartDate && dt < reportStartDate) return false;
+          if (reportEndDate && dt > reportEndDate) return false;
+          return true;
+        });
+        filename = `rapport_supply_periode_${reportStartDate || "debut"}_au_${reportEndDate || "fin"}.xlsx`;
+      } else if (reportMode === "month") {
+        reportItems = filtered.filter(
+          (i) => i.dateDocument.slice(0, 7) === reportMonth,
+        );
+        filename = `rapport_supply_mois_${reportMonth}.xlsx`;
+      } else if (reportMode === "week") {
+        const d = parseISO(reportDate);
+        const start = format(
+          startOfWeek(d, { weekStartsOn: 1 }),
+          "yyyy-MM-dd",
+        );
+        const end = format(endOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
+        reportItems = filtered.filter((i) => {
+          const dt = i.dateDocument.slice(0, 10);
+          return dt >= start && dt <= end;
+        });
+        filename = `rapport_supply_semaine_${start}_au_${end}.xlsx`;
+      } else if (reportMode === "day") {
+        reportItems = filtered.filter(
+          (i) => i.dateDocument.slice(0, 10) === reportDate,
+        );
+        filename = `rapport_supply_jour_${reportDate}.xlsx`;
+      }
+
+      if (reportItems.length === 0) {
+        toast({
+          title: "Aucun bon de commande sur cette sélection",
+          description: `Aucune ligne trouvée pour : ${reportRangePreview}.`,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      await exportSupplyExcel(
+        reportItems,
+        buildFilterSummary(reportRangePreview),
+        filename,
+      );
+
+      toast({
+        title: "Rapport Supply Excel généré",
+        description: `${reportItems.length} bon(s) exporté(s) (${reportRangePreview}).`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Erreur d'export",
+        description: err?.message || "Impossible de générer le rapport Excel",
         variant: "destructive",
       });
     } finally {
@@ -330,7 +512,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
       />
 
       <main className="container mx-auto max-w-screen-2xl px-6 py-8 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <StatCard
             title="Bons de commande"
             value={stats.totalDocs}
@@ -346,10 +528,17 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
             tone="blue"
           />
           <StatCard
+            title="Quantité traitée"
+            value={`${fmtNum(stats.quantiteTraitee)} L`}
+            icon={CheckCircle2}
+            description={`Qté déposée ou traitée (${stats.deposeOuTraiteCount} bon(s))`}
+            tone="green"
+          />
+          <StatCard
             title="Reste à livrer"
             value={`${fmtNum(stats.resteALivrer)} L`}
             icon={Package}
-            description="Quantité restante"
+            description="Commandée − Traitée"
             tone="brown"
           />
           <StatCard
@@ -357,9 +546,120 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
             value={stats.migoCount}
             icon={Check}
             description="Réceptions traitées"
-            tone="green"
+            tone="black"
           />
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Calendar className="h-4 w-4 text-primary" />
+              Export Rapport Supply Excel (Période / Mois)
+            </CardTitle>
+            <CardDescription>
+              Exporte un classeur Excel professionnel (Synthèse + Détail des
+              bons de commande) filtré par mois ou sur une plage de dates.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground block">
+                  Mode d'export
+                </label>
+                <Select
+                  value={reportMode}
+                  onValueChange={(v) => setReportMode(v as SupplyReportMode)}
+                >
+                  <SelectTrigger className="w-[195px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="month">Par mois</SelectItem>
+                    <SelectItem value="period">Par période (Du / Au)</SelectItem>
+                    <SelectItem value="week">Par semaine</SelectItem>
+                    <SelectItem value="day">Par jour</SelectItem>
+                    <SelectItem value="all">Tout (filtres actuels)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {reportMode === "month" && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground block">
+                    Mois
+                  </label>
+                  <Input
+                    type="month"
+                    value={reportMonth}
+                    onChange={(e) => setReportMonth(e.target.value)}
+                    className="w-[180px]"
+                  />
+                </div>
+              )}
+
+              {reportMode === "period" && (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground block">
+                      Du
+                    </label>
+                    <Input
+                      type="date"
+                      value={reportStartDate}
+                      onChange={(e) => setReportStartDate(e.target.value)}
+                      className="w-[165px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground block">
+                      Au
+                    </label>
+                    <Input
+                      type="date"
+                      value={reportEndDate}
+                      onChange={(e) => setReportEndDate(e.target.value)}
+                      className="w-[165px]"
+                    />
+                  </div>
+                </>
+              )}
+
+              {(reportMode === "day" || reportMode === "week") && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground block">
+                    {reportMode === "day"
+                      ? "Date"
+                      : "Date incluse dans la semaine"}
+                  </label>
+                  <Input
+                    type="date"
+                    value={reportDate}
+                    onChange={(e) => setReportDate(e.target.value)}
+                    className="w-[180px]"
+                  />
+                </div>
+              )}
+
+              <Button
+                onClick={handleExportReport}
+                disabled={items.length === 0 || exporting}
+                className="gap-2"
+              >
+                {exporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="h-4 w-4" />
+                )}
+                {exporting ? "Génération..." : "Exporter Rapport Excel"}
+              </Button>
+
+              <p className="text-xs text-muted-foreground pb-2">
+                Sélection : <strong>{reportRangePreview}</strong>
+              </p>
+            </div>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>
@@ -437,7 +737,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
                 monoWhenFilled
               />
               <Select value={filterStatut} onValueChange={setFilterStatut}>
-                <SelectTrigger className="w-full md:w-[180px]">
+                <SelectTrigger className="w-full md:w-[165px]">
                   <SelectValue placeholder="Statut" />
                 </SelectTrigger>
                 <SelectContent>
@@ -448,7 +748,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
                 </SelectContent>
               </Select>
               <Select value={filterProduit} onValueChange={setFilterProduit}>
-                <SelectTrigger className="w-full md:w-[220px]">
+                <SelectTrigger className="w-full md:w-[205px]">
                   <SelectValue placeholder="Désignation" />
                 </SelectTrigger>
                 <SelectContent>
@@ -456,6 +756,22 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
                   {designations.map((d) => (
                     <SelectItem key={d} value={d}>
                       {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterMonth} onValueChange={setFilterMonth}>
+                <SelectTrigger
+                  className="w-full md:w-[225px]"
+                  aria-label="Filtrer par mois"
+                >
+                  <SelectValue placeholder="Mois" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tous les mois</SelectItem>
+                  {monthOptions.map((ym) => (
+                    <SelectItem key={ym} value={ym}>
+                      {formatMonthOptionLabel(ym, currentMonth)}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -128,6 +128,7 @@ function colLetter(idx: number): string {
 export async function exportSupplyExcel(
   items: SupplyDTO[],
   filterDescription = "Tous les bons de commande",
+  filename?: string,
 ) {
   const XLSX = (await import("xlsx-js-style")).default;
   const nowLabel = format(new Date(), "dd/MM/yyyy à HH:mm", { locale: fr });
@@ -136,18 +137,19 @@ export async function exportSupplyExcel(
     (s, i) => s + (parseFloat(i.quantiteCommande) || 0),
     0,
   );
-  const totalResteQte = items.reduce(
+  const totalTraiteeQte = items.reduce(
     (s, i) =>
       s +
-      (i.statut === "Traité" || i.migo
-        ? 0
-        : parseFloat(i.resteALivrerQte) || 0),
+      (i.statut === "Déposé" || i.statut === "Traité"
+        ? parseFloat(i.quantiteCommande) || 0
+        : 0),
     0,
   );
+  const totalResteQte = Math.max(0, totalQte - totalTraiteeQte);
   const totalResteVal = items.reduce(
     (s, i) =>
       s +
-      (i.statut === "Traité" || i.migo
+      (i.statut === "Déposé" || i.statut === "Traité" || i.migo
         ? 0
         : parseFloat(i.resteALivrerVal) || 0),
     0,
@@ -165,10 +167,13 @@ export async function exportSupplyExcel(
       resteQte: 0,
       resteVal: 0,
     };
+    const qteCmd = parseFloat(item.quantiteCommande) || 0;
+    const isProcessed = item.statut === "Déposé" || item.statut === "Traité";
     cur.count += 1;
-    cur.qte += parseFloat(item.quantiteCommande) || 0;
-    cur.resteQte += parseFloat(item.resteALivrerQte) || 0;
-    cur.resteVal += parseFloat(item.resteALivrerVal) || 0;
+    cur.qte += qteCmd;
+    cur.resteQte += isProcessed ? 0 : qteCmd;
+    cur.resteVal +=
+      isProcessed || item.migo ? 0 : parseFloat(item.resteALivrerVal) || 0;
     byProduct.set(item.designation, cur);
   }
 
@@ -201,10 +206,15 @@ export async function exportSupplyExcel(
     [
       "Volume total commandé (L)",
       totalQte,
+      "Quantité traitée / déposée (L)",
+      totalTraiteeQte,
+    ],
+    [
       "Reste à livrer (L)",
       totalResteQte,
+      "Valeur restante à livrer (XOF)",
+      totalResteVal,
     ],
-    ["Valeur restante à livrer (XOF)", totalResteVal, "", ""],
     [],
     ["SYNTHÈSE PAR PRODUIT"],
     [
@@ -265,7 +275,7 @@ export async function exportSupplyExcel(
       font: { bold: true, color: { rgb: "0F172A" } },
       fill: { fgColor: { rgb: COLORS.white } },
       border: baseBorder,
-      numFmt: r === 4 ? "#,##0.00" : undefined,
+      numFmt: r >= 4 ? "#,##0.00" : undefined,
       alignment: { horizontal: r >= 3 ? "right" : "left" },
     });
   }
@@ -491,7 +501,7 @@ export async function exportSupplyExcel(
   XLSX.utils.book_append_sheet(wb, detailSheet, "Bons de commande");
   XLSX.writeFile(
     wb,
-    `rapport_supply_${format(new Date(), "yyyy-MM-dd")}.xlsx`,
+    filename || `rapport_supply_${format(new Date(), "yyyy-MM-dd")}.xlsx`,
   );
 }
 

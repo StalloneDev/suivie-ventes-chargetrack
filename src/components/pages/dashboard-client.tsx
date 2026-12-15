@@ -82,14 +82,15 @@ export function DashboardClient({
       (s, i) => s + (parseFloat(i.quantiteCommande) || 0),
       0,
     );
-    const supplyReste = supplyItems.reduce(
+    const supplyTraiteeQte = supplyItems.reduce(
       (s, i) =>
         s +
-        (i.statut === "Traité" || i.migo
-          ? 0
-          : parseFloat(i.resteALivrerQte) || 0),
+        (i.statut === "Déposé" || i.statut === "Traité"
+          ? parseFloat(i.quantiteCommande) || 0
+          : 0),
       0,
     );
+    const supplyReste = Math.max(0, supplyQte - supplyTraiteeQte);
     const supplyMigo = supplyItems.filter((i) => i.migo).length;
     const supplyTraites = supplyItems.filter(
       (i) => i.statut === "Traité",

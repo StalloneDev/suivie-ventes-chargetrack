@@ -36,7 +36,12 @@ import {
 } from "@/actions/delivery";
 import { parseBonDeLivraisonWorkbook } from "@/lib/excel-parsers";
 import { exportDeliveryReportExcel } from "@/lib/excel-export";
-import { compareDocNumberDesc } from "@/lib/utils";
+import {
+  compareDocNumberDesc,
+  extractMonthOptions,
+  formatMonthOptionLabel,
+  getCurrentMonthKey,
+} from "@/lib/utils";
 import { ProtectedNav } from "@/components/protected-nav";
 import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
@@ -140,6 +145,7 @@ export function DeliveryClient({
   const [filterStatut, setFilterStatut] = useState("all");
   const [filterProduit, setFilterProduit] = useState("all");
   const [filterCanal, setFilterCanal] = useState("all");
+  const [filterMonth, setFilterMonth] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
 
@@ -156,6 +162,16 @@ export function DeliveryClient({
     for (const t of transporters) map.set(t.id, t);
     return map;
   }, [transporters]);
+
+  const currentMonth = useMemo(() => getCurrentMonthKey(), []);
+  const monthOptions = useMemo(
+    () =>
+      extractMonthOptions(
+        items.map((i) => i.dateFacture),
+        currentMonth,
+      ),
+    [items, currentMonth],
+  );
 
   const articles = useMemo(
     () => Array.from(new Set(items.map((i) => i.designationArticle))).sort(),
@@ -191,12 +207,16 @@ export function DeliveryClient({
           filterProduit === "all" || item.designationArticle === filterProduit;
         const matchCanal =
           filterCanal === "all" || item.libelleCanal === filterCanal;
+        const matchMonth =
+          filterMonth === "all" ||
+          item.dateFacture.slice(0, 7) === filterMonth;
         return (
           matchSearch &&
           matchLivraison &&
           matchStatut &&
           matchProduit &&
-          matchCanal
+          matchCanal &&
+          matchMonth
         );
       })
       .sort((a, b) => compareDocNumberDesc(a.livraison, b.livraison));
@@ -207,6 +227,7 @@ export function DeliveryClient({
     filterStatut,
     filterProduit,
     filterCanal,
+    filterMonth,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -217,7 +238,14 @@ export function DeliveryClient({
 
   useEffect(() => {
     setPage(1);
-  }, [search, filterLivraison, filterStatut, filterProduit, filterCanal]);
+  }, [
+    search,
+    filterLivraison,
+    filterStatut,
+    filterProduit,
+    filterCanal,
+    filterMonth,
+  ]);
 
   const stats = useMemo(() => {
     const totalQte = filtered.reduce(
@@ -721,6 +749,22 @@ export function DeliveryClient({
                   {canaux.map((c) => (
                     <SelectItem key={c} value={c}>
                       {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterMonth} onValueChange={setFilterMonth}>
+                <SelectTrigger
+                  className="w-full md:w-[225px]"
+                  aria-label="Filtrer par mois"
+                >
+                  <SelectValue placeholder="Mois" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tous les mois</SelectItem>
+                  {monthOptions.map((ym) => (
+                    <SelectItem key={ym} value={ym}>
+                      {formatMonthOptionLabel(ym, currentMonth)}
                     </SelectItem>
                   ))}
                 </SelectContent>
