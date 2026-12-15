@@ -2,7 +2,7 @@
 
 import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, ensureDatabaseReady } from "@/db";
+import { db, ensureDatabaseReady, numericTextDesc } from "@/db";
 import { camions, delivery, transporters } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { serializeDelivery } from "@/lib/serializers";
@@ -20,7 +20,11 @@ export async function fetchAllDelivery(): Promise<DeliveryDTO[]> {
   const rows = await db
     .select()
     .from(delivery)
-    .orderBy(desc(delivery.dateFacture), desc(delivery.createdAt));
+    .orderBy(
+      ...numericTextDesc(delivery.livraison),
+      desc(delivery.dateFacture),
+      desc(delivery.createdAt),
+    );
   return rows.map(serializeDelivery);
 }
 

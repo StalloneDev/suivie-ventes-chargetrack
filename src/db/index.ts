@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { type AnyColumn, desc, eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "./schema";
 
@@ -37,6 +37,18 @@ function getDbInstance(): DrizzleDb {
   }
   globalForDb.drizzleDb = instance;
   return instance;
+}
+
+/**
+ * PostgreSQL ORDER BY expressions sorting numeric text identifiers descending
+ * (e.g. 4520003322, 4520003321, 4520003320) before any non-numeric fallback.
+ */
+export function numericTextDesc(column: AnyColumn) {
+  return [
+    sql`CASE WHEN btrim(${column}) ~ '^[0-9]+$' THEN 0 ELSE 1 END ASC`,
+    sql`CASE WHEN btrim(${column}) ~ '^[0-9]+$' THEN CAST(btrim(${column}) AS NUMERIC) ELSE NULL END DESC NULLS LAST`,
+    desc(column),
+  ] as const;
 }
 
 export const db = new Proxy({} as DrizzleDb, {

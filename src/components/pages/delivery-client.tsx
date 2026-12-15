@@ -36,6 +36,7 @@ import {
 } from "@/actions/delivery";
 import { parseBonDeLivraisonWorkbook } from "@/lib/excel-parsers";
 import { exportDeliveryReportExcel } from "@/lib/excel-export";
+import { compareDocNumberDesc } from "@/lib/utils";
 import { ProtectedNav } from "@/components/protected-nav";
 import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
@@ -171,32 +172,34 @@ export function DeliveryClient({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const livQ = filterLivraison.trim().toLowerCase();
-    return items.filter((item) => {
-      const matchSearch =
-        q === "" ||
-        item.nomClient.toLowerCase().includes(q) ||
-        item.livraison.toLowerCase().includes(q) ||
-        item.facture.toLowerCase().includes(q) ||
-        item.designationArticle.toLowerCase().includes(q) ||
-        item.codeClient.toLowerCase().includes(q) ||
-        item.transporterNom.toLowerCase().includes(q) ||
-        item.camionMatricule.toLowerCase().includes(q);
-      const matchLivraison =
-        livQ === "" || item.livraison.toLowerCase().includes(livQ);
-      const matchStatut =
-        filterStatut === "all" || item.statut === filterStatut;
-      const matchProduit =
-        filterProduit === "all" || item.designationArticle === filterProduit;
-      const matchCanal =
-        filterCanal === "all" || item.libelleCanal === filterCanal;
-      return (
-        matchSearch &&
-        matchLivraison &&
-        matchStatut &&
-        matchProduit &&
-        matchCanal
-      );
-    });
+    return items
+      .filter((item) => {
+        const matchSearch =
+          q === "" ||
+          item.nomClient.toLowerCase().includes(q) ||
+          item.livraison.toLowerCase().includes(q) ||
+          item.facture.toLowerCase().includes(q) ||
+          item.designationArticle.toLowerCase().includes(q) ||
+          item.codeClient.toLowerCase().includes(q) ||
+          item.transporterNom.toLowerCase().includes(q) ||
+          item.camionMatricule.toLowerCase().includes(q);
+        const matchLivraison =
+          livQ === "" || item.livraison.toLowerCase().includes(livQ);
+        const matchStatut =
+          filterStatut === "all" || item.statut === filterStatut;
+        const matchProduit =
+          filterProduit === "all" || item.designationArticle === filterProduit;
+        const matchCanal =
+          filterCanal === "all" || item.libelleCanal === filterCanal;
+        return (
+          matchSearch &&
+          matchLivraison &&
+          matchStatut &&
+          matchProduit &&
+          matchCanal
+        );
+      })
+      .sort((a, b) => compareDocNumberDesc(a.livraison, b.livraison));
   }, [
     items,
     search,

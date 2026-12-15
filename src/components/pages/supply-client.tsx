@@ -21,6 +21,7 @@ import {
 } from "@/actions/supply";
 import { parseBonDeCommandeWorkbook } from "@/lib/excel-parsers";
 import { exportSupplyExcel } from "@/lib/excel-export";
+import { compareDocNumberDesc } from "@/lib/utils";
 import { ProtectedNav } from "@/components/protected-nav";
 import { SearchInput } from "@/components/search-input";
 import { StatCard } from "@/components/stat-card";
@@ -124,21 +125,23 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const docQ = filterDocumentAchat.trim().toLowerCase();
-    return items.filter((item) => {
-      const matchSearch =
-        q === "" ||
-        item.documentAchat.toLowerCase().includes(q) ||
-        item.article.toLowerCase().includes(q) ||
-        item.designation.toLowerCase().includes(q) ||
-        item.fournisseur.toLowerCase().includes(q);
-      const matchDocAchat =
-        docQ === "" || item.documentAchat.toLowerCase().includes(docQ);
-      const matchStatut =
-        filterStatut === "all" || item.statut === filterStatut;
-      const matchProduit =
-        filterProduit === "all" || item.designation === filterProduit;
-      return matchSearch && matchDocAchat && matchStatut && matchProduit;
-    });
+    return items
+      .filter((item) => {
+        const matchSearch =
+          q === "" ||
+          item.documentAchat.toLowerCase().includes(q) ||
+          item.article.toLowerCase().includes(q) ||
+          item.designation.toLowerCase().includes(q) ||
+          item.fournisseur.toLowerCase().includes(q);
+        const matchDocAchat =
+          docQ === "" || item.documentAchat.toLowerCase().includes(docQ);
+        const matchStatut =
+          filterStatut === "all" || item.statut === filterStatut;
+        const matchProduit =
+          filterProduit === "all" || item.designation === filterProduit;
+        return matchSearch && matchDocAchat && matchStatut && matchProduit;
+      })
+      .sort((a, b) => compareDocNumberDesc(a.documentAchat, b.documentAchat));
   }, [items, search, filterDocumentAchat, filterStatut, filterProduit]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
