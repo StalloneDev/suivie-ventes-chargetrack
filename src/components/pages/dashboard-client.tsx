@@ -28,7 +28,7 @@ import {
   ComposedChart,
   Line,
 } from "recharts";
-import type { DeliveryDTO, SupplyDTO } from "@/shared/schema";
+import type { BlJetA1DTO, DeliveryDTO, SupplyDTO } from "@/shared/schema";
 import { ProtectedNav } from "@/components/protected-nav";
 import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ import {
 interface DashboardClientProps {
   supplyItems: SupplyDTO[];
   deliveryItems: DeliveryDTO[];
+  blJetA1Items: BlJetA1DTO[];
   username: string;
 }
 
@@ -72,9 +73,15 @@ const fmtNum = (n: number, decimals = 0) =>
 export function DashboardClient({
   supplyItems,
   deliveryItems,
+  blJetA1Items,
   username,
 }: DashboardClientProps) {
   const [granularity, setGranularity] = useState<Granularity>("day");
+
+  const deliveredJetA1Items = useMemo(
+    () => blJetA1Items.filter((b) => b.statut === "Livré" || b.traite),
+    [blJetA1Items],
+  );
 
   const summary = useMemo(() => {
     const supplyQte = supplyItems.reduce(
@@ -95,10 +102,15 @@ export function DashboardClient({
       (i) => i.statut === "Traité",
     ).length;
 
-    const deliveryQte = deliveryItems.reduce(
-      (s, i) => s + (parseFloat(i.quantiteLivraison) || 0),
+    const jetA1DeliveredQte = deliveredJetA1Items.reduce(
+      (s, i) => s + (parseFloat(i.quantite) || 0),
       0,
     );
+    const deliveryQte =
+      deliveryItems.reduce(
+        (s, i) => s + (parseFloat(i.quantiteLivraison) || 0),
+        0,
+      ) + jetA1DeliveredQte;
     const deliveryVolume = deliveryItems.reduce(
       (s, i) => s + (parseFloat(i.volume) || 0),
       0,
@@ -107,9 +119,9 @@ export function DashboardClient({
       (s, i) => s + (parseFloat(i.ecartType) || 0),
       0,
     );
-    const deliveryLivres = deliveryItems.filter(
-      (i) => i.statut === "Livré",
-    ).length;
+    const deliveryLivres =
+      deliveryItems.filter((i) => i.statut === "Livré").length +
+      deliveredJetA1Items.length;
 
     return {
       supplyCount: supplyItems.length,
@@ -117,13 +129,13 @@ export function DashboardClient({
       supplyReste,
       supplyMigo,
       supplyTraites,
-      deliveryCount: deliveryItems.length,
+      deliveryCount: deliveryItems.length + deliveredJetA1Items.length,
       deliveryQte,
       deliveryVolume,
       deliveryEcart,
       deliveryLivres,
     };
-  }, [supplyItems, deliveryItems]);
+  }, [supplyItems, deliveryItems, deliveredJetA1Items]);
 
   const salesEvolutionData = useMemo(() => {
     const map = new Map<
@@ -131,10 +143,10 @@ export function DashboardClient({
       { key: string; label: string; volume: number; count: number }
     >();
 
-    for (const d of deliveryItems) {
-      const dateStr = d.dateMiseADispo.slice(0, 10);
+    const addPoint = (rawDate: string, qty: number) => {
+      const dateStr = rawDate.slice(0, 10);
       const parsed = parseISO(dateStr);
-      if (Number.isNaN(parsed.getTime())) continue;
+      if (Number.isNaN(parsed.getTime())) return;
 
       let key = dateStr;
       let label = format(parsed, "dd/MM/yy");
@@ -149,9 +161,16 @@ export function DashboardClient({
       }
 
       const cur = map.get(key) ?? { key, label, volume: 0, count: 0 };
-      cur.volume += parseFloat(d.quantiteLivraison) || 0;
+      cur.volume += qty;
       cur.count += 1;
       map.set(key, cur);
+    };
+
+    for (const d of deliveryItems) {
+      addPoint(d.dateMiseADispo, parseFloat(d.quantiteLivraison) || 0);
+    }
+    for (const b of deliveredJetA1Items) {
+      addPoint(b.dateBl, parseFloat(b.quantite) || 0);
     }
 
     return Array.from(map.values())
@@ -161,32 +180,47 @@ export function DashboardClient({
         Quantite: Math.round(item.volume),
         Livraisons: item.count,
       }));
-  }, [deliveryItems, granularity]);
+  }, [deliveryItems, deliveredJetA1Items, granularity]);
 
   const productComparisonData = useMemo(() => {
-    const map: Record<string, { supply: number; delivery: number }> = {};
+    const map = new Map<
+      string,
+      { label: string; supply: number; delivery: number }
+    >();
+
+    const upsert = (rawName: string) => {
+      const clean = rawName.trim() || "Autre";
+      const norm = clean.toUpperCase().replace(/\s+/g, " ");
+      const existing = map.get(norm);
+      if (existing) return existing;
+      const entry = { label: clean, supply: 0, delivery: 0 };
+      map.set(norm, entry);
+      return entry;
+    };
 
     for (const s of supplyItems) {
-      const key = s.designation || "Autre";
-      if (!map[key]) map[key] = { supply: 0, delivery: 0 };
-      map[key].supply += parseFloat(s.quantiteCommande) || 0;
+      upsert(s.designation).supply += parseFloat(s.quantiteCommande) || 0;
     }
 
     for (const d of deliveryItems) {
-      const key = d.designationArticle || "Autre";
-      if (!map[key]) map[key] = { supply: 0, delivery: 0 };
-      map[key].delivery += parseFloat(d.quantiteLivraison) || 0;
+      upsert(d.designationArticle).delivery +=
+        parseFloat(d.quantiteLivraison) || 0;
     }
 
-    return Object.entries(map)
-      .map(([name, v]) => ({
-        name: name.length > 18 ? `${name.slice(0, 18)}…` : name,
+    for (const b of deliveredJetA1Items) {
+      upsert(b.description || "JET A1").delivery +=
+        parseFloat(b.quantite) || 0;
+    }
+
+    return Array.from(map.values())
+      .map((v) => ({
+        name: v.label.length > 18 ? `${v.label.slice(0, 18)}…` : v.label,
         Supply: Math.round(v.supply),
         Delivery: Math.round(v.delivery),
       }))
       .sort((a, b) => b.Supply + b.Delivery - (a.Supply + a.Delivery))
       .slice(0, 6);
-  }, [supplyItems, deliveryItems]);
+  }, [supplyItems, deliveryItems, deliveredJetA1Items]);
 
   const supplyStatusData = useMemo(() => {
     const counts: Record<string, number> = {
@@ -212,10 +246,11 @@ export function DashboardClient({
     for (const d of deliveryItems) {
       counts[d.statut] = (counts[d.statut] || 0) + 1;
     }
+    counts["Livré"] += deliveredJetA1Items.length;
     return Object.entries(counts)
       .map(([name, value]) => ({ name, value }))
       .filter((x) => x.value > 0);
-  }, [deliveryItems]);
+  }, [deliveryItems, deliveredJetA1Items]);
 
   const topClients = useMemo(() => {
     const map: Record<string, { qte: number; vol: number; count: number }> = {};

@@ -224,19 +224,28 @@ export function BlJetA1Client({
   );
 
   const stats = useMemo(() => {
-    const totalLivree = filtered.reduce(
+    const totalEnregistree = filtered.reduce(
       (s, i) => s + (parseFloat(i.quantite) || 0),
+      0,
+    );
+    const quantiteLivree = filtered.reduce(
+      (s, i) =>
+        s +
+        (i.statut === "Livré" || i.traite ? parseFloat(i.quantite) || 0 : 0),
       0,
     );
     const enAttenteCount = filtered.filter(
       (i) => i.statut === "En attente",
     ).length;
     const generatedCount = filtered.filter((i) => i.blGenerated).length;
-    const traiteCount = filtered.filter((i) => i.traite).length;
+    const traiteCount = filtered.filter(
+      (i) => i.statut === "Livré" || i.traite,
+    ).length;
 
     return {
       totalDocs: filtered.length,
-      totalLivree,
+      totalEnregistree,
+      quantiteLivree,
       enAttenteCount,
       generatedCount,
       traiteCount,
@@ -468,7 +477,7 @@ export function BlJetA1Client({
       />
 
       <main className="container mx-auto max-w-screen-2xl px-6 py-8 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <StatCard
             title="Quantité totale JET A1 disponible"
             value={`${fmtNum(stock.totalDisponible)} L`}
@@ -484,18 +493,25 @@ export function BlJetA1Client({
             tone="orange"
           />
           <StatCard
-            title="Quantité JET A1 enregistrée"
-            value={`${fmtNum(stats.totalLivree)} L`}
+            title="Quantité enregistrée"
+            value={`${fmtNum(stats.totalEnregistree)} L`}
             icon={FileText}
-            description="Cumul des bordereaux filtrés"
+            description="Cumul total des BL listés"
             tone="brown"
+          />
+          <StatCard
+            title="Quantité livrée"
+            value={`${fmtNum(stats.quantiteLivree)} L`}
+            icon={Fuel}
+            description={`${stats.traiteCount} bon(s) livré(s) / traité(s)`}
+            tone="green"
           />
           <StatCard
             title="Bordereaux générés"
             value={stats.generatedCount}
             icon={Check}
             description={`${stats.traiteCount} marqué(s) Traité`}
-            tone="green"
+            tone="black"
           />
         </div>
 
