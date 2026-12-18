@@ -152,3 +152,26 @@ export const delivery = pgTable(
 
 export type DeliveryRecord = typeof delivery.$inferSelect;
 export type InsertDeliveryRecord = typeof delivery.$inferInsert;
+
+export const blJetA1 = pgTable("bl_jet_a1", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  dateBl: pgDate("date_bl").notNull(),
+  code: text("code").notNull().default("21"),
+  description: text("description").notNull().default("JET A1"),
+  quantite: decimal("quantite", { precision: 14, scale: 3 })
+    .notNull()
+    .default("32000"),
+  camions: text("camions").notNull().default("BB 7229/AF 0336 RB"),
+  statut: text("statut").notNull().default("En attente"),
+  traite: boolean("traite").notNull().default(false),
+  numeroBordereau: text("numero_bordereau").notNull().default(""),
+  numeroBc: text("numero_bc").notNull().default(""),
+  blGenerated: boolean("bl_generated").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type BlJetA1Record = typeof blJetA1.$inferSelect;
+export type InsertBlJetA1Record = typeof blJetA1.$inferInsert;

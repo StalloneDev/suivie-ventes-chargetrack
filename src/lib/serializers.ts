@@ -1,10 +1,13 @@
 import type {
+  BlJetA1Record,
   CamionRecord,
   DeliveryRecord,
   SupplyRecord,
   TransporterRecord,
 } from "@/db/schema";
 import type {
+  BlJetA1DTO,
+  BlJetA1Statut,
   CamionDTO,
   DeliveryDTO,
   DeliveryStatut,
@@ -92,6 +95,30 @@ export function serializeDelivery(row: DeliveryRecord): DeliveryDTO {
     camionMatricule: row.camionMatricule ?? "",
     statut: row.statut as DeliveryStatut,
     ecartType: String(row.ecartType),
+    createdAt:
+      row.createdAt instanceof Date
+        ? row.createdAt.toISOString()
+        : String(row.createdAt),
+    updatedAt:
+      row.updatedAt instanceof Date
+        ? row.updatedAt.toISOString()
+        : String(row.updatedAt),
+  };
+}
+
+export function serializeBlJetA1(row: BlJetA1Record): BlJetA1DTO {
+  return {
+    id: row.id,
+    dateBl: String(row.dateBl),
+    code: row.code,
+    description: row.description,
+    quantite: String(row.quantite),
+    camions: row.camions,
+    statut: row.statut as BlJetA1Statut,
+    traite: Boolean(row.traite),
+    numeroBordereau: row.numeroBordereau ?? "",
+    numeroBc: row.numeroBc ?? "",
+    blGenerated: Boolean(row.blGenerated),
     createdAt:
       row.createdAt instanceof Date
         ? row.createdAt.toISOString()

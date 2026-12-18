@@ -11,6 +11,9 @@ export const deliveryStatutEnum = z.enum([
 ]);
 export type DeliveryStatut = z.infer<typeof deliveryStatutEnum>;
 
+export const blJetA1StatutEnum = z.enum(["En attente", "Livré"]);
+export type BlJetA1Statut = z.infer<typeof blJetA1StatutEnum>;
+
 const dateStringSchema = z
   .string({ required_error: "La date est requise" })
   .refine((v) => !Number.isNaN(Date.parse(v)), "Date invalide");
@@ -139,3 +142,68 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const blJetA1InputSchema = z.object({
+  dateBl: dateStringSchema,
+  code: z.string().trim().min(1, "Le code est requis").default("21"),
+  description: z
+    .string()
+    .trim()
+    .min(1, "La description est requise")
+    .default("JET A1"),
+  quantite: z.coerce
+    .number()
+    .positive("La quantité doit être supérieure à 0")
+    .default(32000),
+  camions: z
+    .string()
+    .trim()
+    .min(1, "Le matricule camion est requis")
+    .default("BB 7229/AF 0336 RB"),
+  statut: blJetA1StatutEnum.default("En attente"),
+  traite: z.boolean().default(false),
+});
+
+export type BlJetA1Input = z.infer<typeof blJetA1InputSchema>;
+
+export const generateBlSchema = z.object({
+  numeroBordereau: z
+    .string()
+    .trim()
+    .min(1, "Le numéro du bordereau est requis"),
+  numeroBc: z
+    .string()
+    .trim()
+    .min(1, "Le numéro du bon de commande est requis"),
+});
+
+export type GenerateBlInput = z.infer<typeof generateBlSchema>;
+
+export interface BlJetA1DTO {
+  id: string;
+  dateBl: string;
+  code: string;
+  description: string;
+  quantite: string;
+  camions: string;
+  statut: BlJetA1Statut;
+  traite: boolean;
+  numeroBordereau: string;
+  numeroBc: string;
+  blGenerated: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JetA1StockSummary {
+  totalDisponible: number;
+  lotsCount: number;
+  lots: {
+    id: string;
+    documentAchat: string;
+    dateDocument: string;
+    quantiteCommande: number;
+    resteALivrerQte: number;
+    statut: string;
+  }[];
+}

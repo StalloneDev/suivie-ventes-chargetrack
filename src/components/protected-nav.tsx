@@ -20,6 +20,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/supply", label: "Supply" },
   { href: "/delivery", label: "Delivery" },
+  { href: "/bl-jet-a1", label: "BL JET A1" },
   { href: "/transporter", label: "Transporter" },
 ];
 

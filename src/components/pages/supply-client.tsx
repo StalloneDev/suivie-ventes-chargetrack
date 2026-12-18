@@ -134,7 +134,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
   const [filterProduit, setFilterProduit] = useState("all");
   const [filterMonth, setFilterMonth] = useState("all");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const [pageSize, setPageSize] = useState(4);
 
   const [reportMode, setReportMode] = useState<SupplyReportMode>("month");
   const [reportMonth, setReportMonth] = useState(() =>
@@ -943,6 +943,7 @@ export function SupplyClient({ initialItems, username }: SupplyClientProps) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="4">4 / page</SelectItem>
                     <SelectItem value="10">10 / page</SelectItem>
                     <SelectItem value="15">15 / page</SelectItem>
                     <SelectItem value="30">30 / page</SelectItem>

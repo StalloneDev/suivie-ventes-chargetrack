@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/supply",
   "/delivery",
+  "/bl-jet-a1",
   "/transporter",
 ];
 
@@ -94,6 +95,7 @@ export const config = {
     "/dashboard/:path*",
     "/supply/:path*",
     "/delivery/:path*",
+    "/bl-jet-a1/:path*",
     "/transporter/:path*",
   ],
 };

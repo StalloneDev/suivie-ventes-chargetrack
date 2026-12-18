@@ -44,6 +44,12 @@ export async function createSupplyAction(
     await ensureDatabaseReady();
     const data = parsed.data;
     const migo = data.statut === "Traité" ? true : Boolean(data.migo);
+    const effectiveResteQte =
+      data.statut === "Traité"
+        ? 0
+        : data.resteALivrerQte === 0 && data.quantiteCommande > 0
+          ? data.quantiteCommande
+          : data.resteALivrerQte;
 
     const existing = await db
       .select({ id: supply.id })
@@ -66,7 +72,7 @@ export async function createSupplyAction(
         article: data.article,
         designation: data.designation,
         quantiteCommande: data.quantiteCommande.toFixed(3),
-        resteALivrerQte: data.resteALivrerQte.toFixed(3),
+        resteALivrerQte: effectiveResteQte.toFixed(3),
         resteAFacturerQte: data.resteAFacturerQte.toFixed(3),
         resteAFacturerVal: data.resteAFacturerVal.toFixed(2),
         resteALivrerVal: data.resteALivrerVal.toFixed(2),

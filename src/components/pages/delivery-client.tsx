@@ -146,7 +146,7 @@ export function DeliveryClient({
   const [filterProduit, setFilterProduit] = useState("all");
   const [filterMonth, setFilterMonth] = useState("all");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const [pageSize, setPageSize] = useState(4);
 
   const [reportMode, setReportMode] = useState<ReportMode>("month");
   const [reportDate, setReportDate] = useState(() =>
@@ -953,6 +953,7 @@ export function DeliveryClient({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="4">4 / page</SelectItem>
                     <SelectItem value="10">10 / page</SelectItem>
                     <SelectItem value="15">15 / page</SelectItem>
                     <SelectItem value="30">30 / page</SelectItem>
