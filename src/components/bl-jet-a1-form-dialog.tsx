@@ -1,21 +1,23 @@
 "use client";
 
-import { useEffect, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { FileText, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import {
   blJetA1InputSchema,
   type BlJetA1DTO,
   type BlJetA1Input,
   type BlJetA1Statut,
+  type JetA1StockSummary,
 } from "@/shared/schema";
 import {
-  createBlJetA1Action,
+  createBatchBlJetA1Action,
   updateBlJetA1Action,
 } from "@/actions/bl-jet-a1";
+import { incrementBordereauNumber } from "@/lib/bl-utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -48,8 +50,8 @@ interface BlJetA1FormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   item?: BlJetA1DTO;
-  availableStock: number;
-  onSaved?: (saved: BlJetA1DTO) => void;
+  stock: JetA1StockSummary;
+  onSaved?: (savedItems: BlJetA1DTO[]) => void;
 }
 
 const asNum = (v: string | number | undefined) =>
@@ -83,13 +85,19 @@ export function BlJetA1FormDialog({
   open,
   onOpenChange,
   item,
-  availableStock,
+  stock,
   onSaved,
 }: BlJetA1FormDialogProps) {
   const { toast } = useToast();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const isEditing = !!item;
+
+  // Multi-bordereaux generation fields (creation mode only)
+  const [count, setCount] = useState(1);
+  const [autoGenerateBl, setAutoGenerateBl] = useState(true);
+  const [numeroBordereauStart, setNumeroBordereauStart] = useState("");
+  const [numeroBc, setNumeroBc] = useState("");
 
   const form = useForm<BlJetA1Input>({
     resolver: zodResolver(blJetA1InputSchema),
@@ -99,14 +107,78 @@ export function BlJetA1FormDialog({
   useEffect(() => {
     if (open) {
       form.reset(getDefaultValues(item));
+      setCount(1);
+      setAutoGenerateBl(true);
+      setNumeroBordereauStart(stock.nextNumeroBordereau || "000001");
+      setNumeroBc(stock.defaultNumeroBc || "");
     }
-  }, [open, item, form]);
+  }, [open, item, form, stock.nextNumeroBordereau, stock.defaultNumeroBc]);
+
+  const bordereauPreview = useMemo(() => {
+    const start = numeroBordereauStart.trim();
+    if (!start) return "";
+    if (count <= 1) return start;
+    const end = incrementBordereauNumber(start, count - 1);
+    return `${start} → ${end} (${count} bordereaux)`;
+  }, [numeroBordereauStart, count]);
 
   const onSubmit = (data: BlJetA1Input) => {
+    if (!isEditing && autoGenerateBl) {
+      if (!numeroBordereauStart.trim()) {
+        toast({
+          title: "Champ requis",
+          description: "Veuillez renseigner le numéro du bordereau de départ.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!numeroBc.trim()) {
+        toast({
+          title: "Champ requis",
+          description:
+            "Veuillez renseigner le numéro du bon de commande (BC N°).",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+
     startTransition(async () => {
-      const result = isEditing
-        ? await updateBlJetA1Action(item.id, data)
-        : await createBlJetA1Action(data);
+      if (isEditing) {
+        const result = await updateBlJetA1Action(item.id, data);
+        if (!result.ok) {
+          toast({
+            title: "Erreur",
+            description: result.error,
+            variant: "destructive",
+          });
+          return;
+        }
+
+        toast({
+          title: "BL JET A1 modifié",
+          description: item.blGenerated
+            ? "Ligne mise à jour. Vous pouvez maintenant régénérer le bordereau."
+            : "Enregistrement mis à jour avec succès.",
+        });
+        onSaved?.([result.data]);
+        onOpenChange(false);
+        router.refresh();
+        return;
+      }
+
+      const safeCount = Math.max(1, Math.min(50, Math.floor(count) || 1));
+      const result = await createBatchBlJetA1Action({
+        dateBl: data.dateBl,
+        code: data.code,
+        description: data.description,
+        quantite: data.quantite,
+        camions: data.camions,
+        count: safeCount,
+        autoGenerateBl,
+        numeroBordereauStart: numeroBordereauStart.trim(),
+        numeroBc: numeroBc.trim(),
+      });
 
       if (!result.ok) {
         toast({
@@ -118,32 +190,41 @@ export function BlJetA1FormDialog({
       }
 
       toast({
-        title: isEditing ? "BL JET A1 modifié" : "BL JET A1 enregistré",
-        description: isEditing
-          ? item.blGenerated
-            ? "Ligne mise à jour. Vous pouvez maintenant régénérer le bordereau."
-            : "Enregistrement mis à jour avec succès."
-          : `${data.quantite.toLocaleString("fr-FR")} L déduits du stock Supply JET A1.`,
+        title:
+          result.data.length > 1
+            ? `${result.data.length} bordereaux enregistrés`
+            : "BL JET A1 enregistré",
+        description: autoGenerateBl
+          ? `Créé(s) en attente et bordereau(x) généré(s). Le stock Supply sera déduit dès que « Traité » est coché.`
+          : `Créé(s) en attente. Le stock Supply sera déduit dès que « Traité » est coché.`,
       });
       onSaved?.(result.data);
       onOpenChange(false);
       router.refresh();
+
+      if (autoGenerateBl && result.data.length > 0) {
+        const url =
+          result.data.length === 1
+            ? `/bl-jet-a1/${result.data[0]!.id}/bordereau`
+            : `/bl-jet-a1/bordereau?ids=${encodeURIComponent(result.data.map((x) => x.id).join(","))}`;
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
     });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing
               ? "Modifier l'enregistrement BL JET A1"
-              : "Nouveau Bordereau JET A1"}
+              : "Nouveau(x) Bordereau(x) JET A1"}
           </DialogTitle>
           <DialogDescription>
             {isEditing
               ? "La modification d'une ligne permet de régénérer son bordereau."
-              : `Stock disponible dans Supply : ${availableStock.toLocaleString("fr-FR")} L (soustraction automatique dès l'enregistrement).`}
+              : `Stock Supply disponible : ${stock.totalDisponible.toLocaleString("fr-FR")} L • Créé « En attente » (la déduction s'effectue lorsque « Traité » est coché).`}
           </DialogDescription>
         </DialogHeader>
 
@@ -228,50 +309,156 @@ export function BlJetA1FormDialog({
                 )}
               />
 
-              <FormField
-                control={form.control}
-                name="statut"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Statut *</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(val: BlJetA1Statut) =>
-                        field.onChange(val)
-                      }
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Sélectionnez un statut" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="En attente">En attente</SelectItem>
-                        <SelectItem value="Livré">Livré</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="traite"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-3 mt-6">
-                    <FormControl>
+              {!isEditing ? (
+                <div className="sm:col-span-2 rounded-lg border p-4 bg-muted/30 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold flex items-center gap-1.5 text-primary">
+                        <FileText className="h-4 w-4" />
+                        Génération automatique (1 ou plusieurs bordereaux)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Incrémente le N° Bordereau automatiquement et récupère
+                        les 4 derniers chiffres du BC Supply ({stock.activeBcFull || "—"}).
+                      </p>
+                    </div>
+                    <div className="flex items-center space-x-2">
                       <Checkbox
-                        checked={field.value}
-                        onCheckedChange={(checked) => field.onChange(!!checked)}
+                        id="auto-gen-bl"
+                        checked={autoGenerateBl}
+                        onCheckedChange={(c) => setAutoGenerateBl(!!c)}
                       />
-                    </FormControl>
-                    <FormLabel className="font-normal cursor-pointer">
-                      Traité
-                    </FormLabel>
-                  </FormItem>
-                )}
-              />
+                      <label
+                        htmlFor="auto-gen-bl"
+                        className="text-sm font-medium cursor-pointer"
+                      >
+                        Générer les BL maintenant
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium block">
+                        Nombre de bordereaux
+                      </label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={count}
+                        onChange={(e) =>
+                          setCount(
+                            Math.max(
+                              1,
+                              Math.min(50, Number.parseInt(e.target.value, 10) || 1),
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+
+                    {autoGenerateBl && (
+                      <>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-medium block">
+                            N° Bordereau de départ *
+                          </label>
+                          <Input
+                            value={numeroBordereauStart}
+                            onChange={(e) =>
+                              setNumeroBordereauStart(e.target.value)
+                            }
+                            placeholder={stock.nextNumeroBordereau || "000001"}
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-medium block">
+                            BC N° (4 derniers chiffres) *
+                          </label>
+                          <Input
+                            value={numeroBc}
+                            onChange={(e) => setNumeroBc(e.target.value)}
+                            placeholder={stock.defaultNumeroBc || "3088"}
+                            className="font-mono"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {autoGenerateBl && bordereauPreview && (
+                    <p className="text-xs text-muted-foreground">
+                      Séquence générée :{" "}
+                      <strong className="font-mono text-foreground">
+                        {bordereauPreview}
+                      </strong>{" "}
+                      • BC N°{" "}
+                      <strong className="font-mono text-foreground">
+                        {numeroBc || "—"}
+                      </strong>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="statut"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Statut *</FormLabel>
+                        <Select
+                          value={field.value}
+                          onValueChange={(val: BlJetA1Statut) => {
+                            field.onChange(val);
+                            form.setValue("traite", val === "Livré");
+                          }}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Sélectionnez un statut" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="En attente">
+                              En attente
+                            </SelectItem>
+                            <SelectItem value="Livré">Livré</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="traite"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-3 mt-6">
+                        <FormControl>
+                          <Checkbox
+                            checked={field.value}
+                            onCheckedChange={(checked) => {
+                              const next = !!checked;
+                              field.onChange(next);
+                              form.setValue(
+                                "statut",
+                                next ? "Livré" : "En attente",
+                              );
+                            }}
+                          />
+                        </FormControl>
+                        <FormLabel className="font-normal cursor-pointer">
+                          Traité (passe à Livré et déduit du stock Supply)
+                        </FormLabel>
+                      </FormItem>
+                    )}
+                  />
+                </>
+              )}
             </div>
 
             <DialogFooter>
@@ -287,7 +474,15 @@ export function BlJetA1FormDialog({
                 {isPending && (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
-                {isEditing ? "Enregistrer" : "Créer"}
+                {isEditing
+                  ? "Enregistrer"
+                  : autoGenerateBl
+                    ? count > 1
+                      ? `Créer & Générer ${count} BL`
+                      : "Créer & Générer BL"
+                    : count > 1
+                      ? `Créer ${count} lignes`
+                      : "Créer"}
               </Button>
             </DialogFooter>
           </form>

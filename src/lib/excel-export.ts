@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import type { DeliveryDTO, SupplyDTO } from "@/shared/schema";
+import type { BlJetA1DTO, DeliveryDTO, SupplyDTO } from "@/shared/schema";
 
 const COLORS = {
   navy: "0B1F3A",
@@ -891,5 +891,239 @@ export async function exportDeliveryReportExcel(
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, summarySheet, "Résumé Delivery");
   XLSX.utils.book_append_sheet(wb, detailSheet, "Détail des livraisons");
+  XLSX.writeFile(wb, options.filename);
+}
+
+export async function exportBlJetA1ReportExcel(
+  items: BlJetA1DTO[],
+  options: { periodLabel: string; availableStock: number; filename: string },
+) {
+  const XLSX = (await import("xlsx-js-style")).default;
+  const nowLabel = format(new Date(), "dd/MM/yyyy à HH:mm", { locale: fr });
+
+  const totalQte = items.reduce(
+    (s, i) => s + (parseFloat(i.quantite) || 0),
+    0,
+  );
+  const livreItems = items.filter((i) => i.statut === "Livré");
+  const livreQte = livreItems.reduce(
+    (s, i) => s + (parseFloat(i.quantite) || 0),
+    0,
+  );
+  const attenteCount = items.length - livreItems.length;
+  const generatedCount = items.filter((i) => i.blGenerated).length;
+
+  const summaryRows: (string | number)[][] = [
+    ["CHARGETRACKPRO — RAPPORT BL JET A1 (MRS CORLAY BENIN)"],
+    ["Période / Filtre", options.periodLabel, "Généré le", nowLabel],
+    [
+      "Stock JET A1 disponible Supply (L)",
+      options.availableStock,
+      "Nombre de BL",
+      items.length,
+    ],
+    [
+      "Quantité totale enregistrée (L)",
+      totalQte,
+      "Quantité livrée / traitée (L)",
+      livreQte,
+    ],
+    [
+      "Enregistrements Livré / En attente",
+      `${livreItems.length} / ${attenteCount}`,
+      "Bordereaux générés",
+      `${generatedCount} / ${items.length}`,
+    ],
+    [],
+    ["SYNTHÈSE PAR STATUT"],
+    ["Statut", "Nombre de BL", "Quantité (L)"],
+    ["Livré", livreItems.length, livreQte],
+    ["En attente", attenteCount, Math.max(0, totalQte - livreQte)],
+    ["TOTAL", items.length, totalQte],
+  ];
+
+  const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
+  summarySheet["!cols"] = [
+    { wch: 36 },
+    { wch: 24 },
+    { wch: 30 },
+    { wch: 24 },
+  ];
+  summarySheet["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
+    { s: { r: 6, c: 0 }, e: { r: 6, c: 2 } },
+  ];
+  summarySheet["!rows"] = summaryRows.map((_, i) => ({
+    hpt: i === 0 ? 32 : i === 6 ? 24 : 20,
+  }));
+
+  styleCell(summarySheet, "A1", titleBannerStyle);
+  for (const r of [2, 3, 4, 5]) {
+    styleCell(summarySheet, `A${r}`, {
+      font: { bold: true, color: { rgb: "334155" } },
+      fill: { fgColor: { rgb: COLORS.metaBg } },
+      border: baseBorder,
+    });
+    styleCell(summarySheet, `B${r}`, {
+      font: { bold: true, color: { rgb: "0F172A" } },
+      fill: { fgColor: { rgb: COLORS.white } },
+      border: baseBorder,
+      numFmt: r === 3 || r === 4 ? '#,##0.000 "L"' : undefined,
+      alignment: { horizontal: r >= 3 ? "right" : "left" },
+    });
+    styleCell(summarySheet, `C${r}`, {
+      font: { bold: true, color: { rgb: "334155" } },
+      fill: { fgColor: { rgb: COLORS.metaBg } },
+      border: baseBorder,
+    });
+    styleCell(summarySheet, `D${r}`, {
+      font: { bold: true, color: { rgb: "0F172A" } },
+      fill: { fgColor: { rgb: COLORS.white } },
+      border: baseBorder,
+      numFmt: r === 4 ? '#,##0.000 "L"' : undefined,
+      alignment: { horizontal: r >= 3 ? "right" : "left" },
+    });
+  }
+
+  styleCell(summarySheet, "A7", sectionBannerStyle);
+  ["A8", "B8", "C8"].forEach((addr) =>
+    styleCell(summarySheet, addr, tableHeaderStyle),
+  );
+  [9, 10].forEach((rNum, idx) => {
+    const bg = idx % 2 === 0 ? COLORS.white : COLORS.zebraLight;
+    const baseRow = { fill: { fgColor: { rgb: bg } }, border: baseBorder };
+    styleCell(summarySheet, `A${rNum}`, {
+      ...baseRow,
+      ...statusBadgeStyle(String(summaryRows[rNum - 1]![0])),
+      alignment: { horizontal: "center" },
+    });
+    styleCell(summarySheet, `B${rNum}`, {
+      ...baseRow,
+      alignment: { horizontal: "center" },
+    });
+    styleCell(summarySheet, `C${rNum}`, {
+      ...baseRow,
+      numFmt: '#,##0.000 "L"',
+      alignment: { horizontal: "right" },
+    });
+  });
+  ["A11", "B11", "C11"].forEach((addr) =>
+    styleCell(summarySheet, addr, totalRowStyle),
+  );
+  styleCell(summarySheet, "B11", {
+    ...totalRowStyle,
+    alignment: { horizontal: "center" },
+  });
+  styleCell(summarySheet, "C11", {
+    ...totalRowStyle,
+    numFmt: '#,##0.000 "L"',
+    alignment: { horizontal: "right" },
+  });
+
+  // Sheet 2: Detail BL JET A1
+  const detailHeaders = [
+    "Date",
+    "N° Bordereau",
+    "BC N°",
+    "Code",
+    "Description",
+    "Quantité (L)",
+    "Camions",
+    "Statut",
+    "Traité",
+  ];
+  const detailDataRows = items.map((i) => [
+    fmtDateStr(i.dateBl),
+    i.numeroBordereau || "—",
+    i.numeroBc || "—",
+    i.code,
+    i.description,
+    parseFloat(i.quantite) || 0,
+    i.camions,
+    i.statut,
+    i.traite ? "Oui" : "Non",
+  ]);
+  const detailSheetRows: (string | number)[][] = [
+    detailHeaders,
+    ...detailDataRows,
+    [
+      "TOTAL GÉNÉRAL",
+      "",
+      "",
+      "",
+      `${items.length} bordereau(x)`,
+      totalQte,
+      "",
+      "",
+      `${livreItems.length} traité(s)`,
+    ],
+  ];
+
+  const detailSheet = XLSX.utils.aoa_to_sheet(detailSheetRows);
+  detailSheet["!cols"] = [
+    { wch: 13 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 8 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 12 },
+  ];
+  detailSheet["!autofilter"] = {
+    ref: `A1:I${Math.max(1, detailDataRows.length + 1)}`,
+  };
+  detailSheet["!rows"] = detailSheetRows.map((_, i) => ({
+    hpt: i === 0 ? 28 : 20,
+  }));
+
+  for (let c = 0; c < detailHeaders.length; c++) {
+    styleCell(detailSheet, `${colLetter(c)}1`, tableHeaderStyle);
+  }
+  detailDataRows.forEach((row, idx) => {
+    const rNum = idx + 2;
+    const bg = idx % 2 === 0 ? COLORS.white : COLORS.zebraLight;
+    const baseRow = { fill: { fgColor: { rgb: bg } }, border: baseBorder };
+    for (let c = 0; c < detailHeaders.length; c++) {
+      styleCell(detailSheet, `${colLetter(c)}${rNum}`, baseRow);
+    }
+    const badge = productBadgeStyle(String(row[4]));
+    if (badge) styleCell(detailSheet, `E${rNum}`, { ...baseRow, ...badge });
+    styleCell(detailSheet, `F${rNum}`, {
+      ...baseRow,
+      numFmt: "#,##0.000",
+      alignment: { horizontal: "right" },
+    });
+    styleCell(detailSheet, `H${rNum}`, {
+      ...baseRow,
+      ...statusBadgeStyle(String(row[7])),
+      alignment: { horizontal: "center" },
+    });
+    styleCell(detailSheet, `I${rNum}`, {
+      ...baseRow,
+      ...(row[8] === "Oui"
+        ? {
+            fill: { fgColor: { rgb: COLORS.greenBg } },
+            font: { bold: true, color: { rgb: COLORS.greenText } },
+          }
+        : {}),
+      alignment: { horizontal: "center" },
+    });
+  });
+
+  const detTotalRow = detailDataRows.length + 2;
+  for (let c = 0; c < detailHeaders.length; c++) {
+    styleCell(detailSheet, `${colLetter(c)}${detTotalRow}`, totalRowStyle);
+  }
+  styleCell(detailSheet, `F${detTotalRow}`, {
+    ...totalRowStyle,
+    numFmt: '#,##0.000 "L"',
+    alignment: { horizontal: "right" },
+  });
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, summarySheet, "Résumé BL JET A1");
+  XLSX.utils.book_append_sheet(wb, detailSheet, "Détail BL JET A1");
   XLSX.writeFile(wb, options.filename);
 }

@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { FileText, Loader2 } from "lucide-react";
+import type { BlJetA1DTO, JetA1StockSummary } from "@/shared/schema";
 import {
-  generateBlSchema,
-  type BlJetA1DTO,
-  type GenerateBlInput,
-} from "@/shared/schema";
-import { generateBlJetA1Action } from "@/actions/bl-jet-a1";
+  generateBatchBlJetA1Action,
+  generateBlJetA1Action,
+} from "@/actions/bl-jet-a1";
+import { incrementBordereauNumber } from "@/lib/bl-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,55 +19,106 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 
 interface BlGenerateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  item: BlJetA1DTO | null;
-  onGenerated?: (updated: BlJetA1DTO) => void;
+  items: BlJetA1DTO[];
+  stock: JetA1StockSummary;
+  onGenerated?: (updatedItems: BlJetA1DTO[]) => void;
 }
 
 export function BlGenerateDialog({
   open,
   onOpenChange,
-  item,
+  items,
+  stock,
   onGenerated,
 }: BlGenerateDialogProps) {
   const { toast } = useToast();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const form = useForm<GenerateBlInput>({
-    resolver: zodResolver(generateBlSchema),
-    defaultValues: {
-      numeroBordereau: "",
-      numeroBc: "",
-    },
-  });
+  const [numeroBordereauStart, setNumeroBordereauStart] = useState("");
+  const [numeroBc, setNumeroBc] = useState("");
 
   useEffect(() => {
-    if (open && item) {
-      form.reset({
-        numeroBordereau: item.numeroBordereau || "",
-        numeroBc: item.numeroBc || "",
-      });
+    if (open && items.length > 0) {
+      const first = items[0]!;
+      setNumeroBordereauStart(
+        first.numeroBordereau || stock.nextNumeroBordereau || "000001",
+      );
+      setNumeroBc(first.numeroBc || stock.defaultNumeroBc || "");
     }
-  }, [open, item, form]);
+  }, [open, items, stock.nextNumeroBordereau, stock.defaultNumeroBc]);
 
-  const onSubmit = (values: GenerateBlInput) => {
-    if (!item) return;
+  const sequencePreview = useMemo(() => {
+    const start = numeroBordereauStart.trim();
+    if (!start || items.length <= 1) return "";
+    const end = incrementBordereauNumber(start, items.length - 1);
+    return `${start} → ${end} (${items.length} bordereaux)`;
+  }, [numeroBordereauStart, items.length]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (items.length === 0) return;
+
+    const startVal = numeroBordereauStart.trim();
+    const bcVal = numeroBc.trim();
+
+    if (!startVal) {
+      toast({
+        title: "Numéro requis",
+        description: "Le numéro du bordereau est requis.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!bcVal) {
+      toast({
+        title: "BC N° requis",
+        description: "Le numéro du bon de commande (BC N°) est requis.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     startTransition(async () => {
-      const result = await generateBlJetA1Action(item.id, values);
+      if (items.length === 1) {
+        const result = await generateBlJetA1Action(items[0]!.id, {
+          numeroBordereau: startVal,
+          numeroBc: bcVal,
+        });
+        if (!result.ok) {
+          toast({
+            title: "Génération impossible",
+            description: result.error,
+            variant: "destructive",
+          });
+          return;
+        }
+        toast({
+          title: "Bordereau généré",
+          description: `Bordereau N° ${result.data.numeroBordereau} prêt au téléchargement.`,
+        });
+        onGenerated?.([result.data]);
+        onOpenChange(false);
+        router.refresh();
+        window.open(
+          `/bl-jet-a1/${result.data.id}/bordereau`,
+          "_blank",
+          "noopener,noreferrer",
+        );
+        return;
+      }
+
+      const result = await generateBatchBlJetA1Action({
+        ids: items.map((x) => x.id),
+        numeroBordereauStart: startVal,
+        numeroBc: bcVal,
+      });
+
       if (!result.ok) {
         toast({
           title: "Génération impossible",
@@ -80,14 +129,14 @@ export function BlGenerateDialog({
       }
 
       toast({
-        title: "Bordereau généré",
-        description: `Bordereau N° ${result.data.numeroBordereau} prêt au téléchargement.`,
+        title: `${result.data.length} bordereaux générés`,
+        description: `Séquence ${result.data[0]?.numeroBordereau} → ${result.data[result.data.length - 1]?.numeroBordereau} prête.`,
       });
       onGenerated?.(result.data);
       onOpenChange(false);
       router.refresh();
       window.open(
-        `/bl-jet-a1/${result.data.id}/bordereau`,
+        `/bl-jet-a1/bordereau?ids=${encodeURIComponent(result.data.map((x) => x.id).join(","))}`,
         "_blank",
         "noopener,noreferrer",
       );
@@ -100,63 +149,70 @@ export function BlGenerateDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
-            Générer le Bordereau de Livraison
+            {items.length > 1
+              ? `Générer ${items.length} Bordereaux de Livraison`
+              : "Générer le Bordereau de Livraison"}
           </DialogTitle>
           <DialogDescription>
-            Renseignez le numéro du bordereau et le numéro du bon de commande.
-            Une seule génération est autorisée par enregistrement (sauf
-            modification ultérieure de la ligne).
+            Numéro pré-incrémenté depuis le dernier bordereau et BC N°
+            pré-rempli avec les 4 derniers chiffres du bon de commande Supply (
+            {stock.activeBcFull || "—"}).
           </DialogDescription>
         </DialogHeader>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="numeroBordereau"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Numéro du Bordereau *</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="Ex: 000458/2026" autoFocus />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium block">
+              {items.length > 1
+                ? "Numéro du Bordereau de départ *"
+                : "Numéro du Bordereau *"}
+            </label>
+            <Input
+              value={numeroBordereauStart}
+              onChange={(e) => setNumeroBordereauStart(e.target.value)}
+              placeholder="Ex: 000001"
+              className="font-mono"
+              autoFocus
             />
+            {sequencePreview && (
+              <p className="text-xs text-muted-foreground">
+                Séquence :{" "}
+                <strong className="font-mono text-foreground">
+                  {sequencePreview}
+                </strong>
+              </p>
+            )}
+          </div>
 
-            <FormField
-              control={form.control}
-              name="numeroBc"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Numéro du Bon de Commande (BC N°) *</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder="Ex: 4520003088" />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium block">
+              Numéro du Bon de Commande (BC N°) *
+            </label>
+            <Input
+              value={numeroBc}
+              onChange={(e) => setNumeroBc(e.target.value)}
+              placeholder="Ex: 3088"
+              className="font-mono"
             />
+          </div>
 
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={isPending}
-              >
-                Annuler
-              </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending && (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                )}
-                Générer le Bordereau
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isPending}
+            >
+              Annuler
+            </Button>
+            <Button type="submit" disabled={isPending}>
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {items.length > 1
+                ? `Générer ${items.length} BL`
+                : "Générer le Bordereau"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -19,5 +19,5 @@ export default async function BordereauPage({
     notFound();
   }
 
-  return <BordereauPrintView item={item} />;
+  return <BordereauPrintView items={[item]} />;
 }

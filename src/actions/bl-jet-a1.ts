@@ -1,18 +1,23 @@
 "use server";
 
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, ensureDatabaseReady } from "@/db";
 import { blJetA1, supply } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { extractBcLast4, incrementBordereauNumber } from "@/lib/bl-utils";
 import { serializeBlJetA1 } from "@/lib/serializers";
 import {
+  blJetA1BatchCreateSchema,
   blJetA1InputSchema,
   blJetA1StatutEnum,
+  generateBatchBlSchema,
   generateBlSchema,
+  type BlJetA1BatchCreateInput,
   type BlJetA1DTO,
   type BlJetA1Input,
   type BlJetA1Statut,
+  type GenerateBatchBlInput,
   type GenerateBlInput,
   type JetA1StockSummary,
 } from "@/shared/schema";
@@ -25,6 +30,47 @@ function isJetA1Designation(designation: string): boolean {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
     .includes("JETA1");
+}
+
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function getLastBordereauNumberInternal(
+  executor: DbTx | typeof db,
+): Promise<string> {
+  const rows = await executor
+    .select({
+      numeroBordereau: blJetA1.numeroBordereau,
+      updatedAt: blJetA1.updatedAt,
+      createdAt: blJetA1.createdAt,
+    })
+    .from(blJetA1)
+    .where(ne(blJetA1.numeroBordereau, ""))
+    .orderBy(desc(blJetA1.updatedAt), desc(blJetA1.createdAt));
+
+  if (rows.length === 0) return "";
+
+  // Prefer the numerically largest Bordereau number across existing rows
+  let best = rows[0]!.numeroBordereau;
+  let bestNum = extractNumericValue(best);
+
+  for (const r of rows) {
+    const val = extractNumericValue(r.numeroBordereau);
+    if (val > bestNum) {
+      bestNum = val;
+      best = r.numeroBordereau;
+    }
+  }
+  return best;
+}
+
+function extractNumericValue(numero: string): number {
+  const trimmed = numero.trim();
+  const slashYear = trimmed.match(/^(.*?)(\d+)(\/\d{4})$/);
+  if (slashYear) {
+    return Number.parseInt(slashYear[2]!, 10) || 0;
+  }
+  const tail = trimmed.match(/(\d+)(?!.*\d)/);
+  return tail ? Number.parseInt(tail[1]!, 10) || 0 : 0;
 }
 
 export async function fetchAllBlJetA1(): Promise<BlJetA1DTO[]> {
@@ -48,17 +94,37 @@ export async function fetchBlJetA1ById(
   return rows[0] ? serializeBlJetA1(rows[0]) : null;
 }
 
-export async function fetchJetA1StockSummary(): Promise<JetA1StockSummary> {
+export async function fetchBlJetA1ByIds(ids: string[]): Promise<BlJetA1DTO[]> {
+  if (ids.length === 0) return [];
   await ensureDatabaseReady();
   const rows = await db
     .select()
-    .from(supply)
-    .where(JET_A1_SQL_CONDITION)
-    .orderBy(
-      asc(supply.dateDocument),
-      asc(supply.createdAt),
-      asc(supply.documentAchat),
-    );
+    .from(blJetA1)
+    .where(inArray(blJetA1.id, ids));
+
+  const map = new Map<string, BlJetA1DTO>();
+  for (const row of rows) {
+    map.set(row.id, serializeBlJetA1(row));
+  }
+  return ids
+    .map((id) => map.get(id))
+    .filter((item): item is BlJetA1DTO => !!item && item.blGenerated);
+}
+
+export async function fetchJetA1StockSummary(): Promise<JetA1StockSummary> {
+  await ensureDatabaseReady();
+  const [rows, lastNumeroBordereau] = await Promise.all([
+    db
+      .select()
+      .from(supply)
+      .where(JET_A1_SQL_CONDITION)
+      .orderBy(
+        asc(supply.dateDocument),
+        asc(supply.createdAt),
+        asc(supply.documentAchat),
+      ),
+    getLastBordereauNumberInternal(db),
+  ]);
 
   const activeLots = rows
     .filter((r) => isJetA1Designation(r.designation))
@@ -68,7 +134,9 @@ export async function fetchJetA1StockSummary(): Promise<JetA1StockSummary> {
       dateDocument: String(r.dateDocument),
       quantiteCommande: Number(r.quantiteCommande) || 0,
       resteALivrerQte:
-        r.statut === "Traité" ? 0 : Math.max(0, Number(r.resteALivrerQte) || 0),
+        r.statut === "Traité"
+          ? 0
+          : Math.max(0, Number(r.resteALivrerQte) || 0),
       statut: r.statut,
     }));
 
@@ -78,14 +146,50 @@ export async function fetchJetA1StockSummary(): Promise<JetA1StockSummary> {
     0,
   );
 
+  // Use the active FIFO JET A1 lot's BC (or fallback to most recent JET A1 BC)
+  const activeBcFull =
+    availableLots[0]?.documentAchat ??
+    activeLots[activeLots.length - 1]?.documentAchat ??
+    "";
+  const defaultNumeroBc = extractBcLast4(activeBcFull);
+  const nextNumeroBordereau = lastNumeroBordereau
+    ? incrementBordereauNumber(lastNumeroBordereau, 1)
+    : "000001";
+
   return {
     totalDisponible,
     lotsCount: availableLots.length,
+    activeBcFull,
+    defaultNumeroBc,
+    lastNumeroBordereau,
+    nextNumeroBordereau,
     lots: activeLots,
   };
 }
 
-type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function resolveDefaultBcLast4Internal(executor: DbTx | typeof db) {
+  const rows = await executor
+    .select({
+      documentAchat: supply.documentAchat,
+      designation: supply.designation,
+      resteALivrerQte: supply.resteALivrerQte,
+      statut: supply.statut,
+    })
+    .from(supply)
+    .where(JET_A1_SQL_CONDITION)
+    .orderBy(
+      asc(supply.dateDocument),
+      asc(supply.createdAt),
+      asc(supply.documentAchat),
+    );
+
+  const jetLots = rows.filter((r) => isJetA1Designation(r.designation));
+  const active = jetLots.find(
+    (r) => r.statut !== "Traité" && (Number(r.resteALivrerQte) || 0) > 0,
+  );
+  const chosen = active ?? jetLots[jetLots.length - 1];
+  return chosen ? extractBcLast4(chosen.documentAchat) : "";
+}
 
 async function deductJetA1FromSupply(tx: DbTx, amountToDeduct: number) {
   if (amountToDeduct <= 0) return;
@@ -193,9 +297,32 @@ async function restoreJetA1ToSupply(tx: DbTx, amountToRestore: number) {
 export async function createBlJetA1Action(
   input: BlJetA1Input,
 ): Promise<ActionResult<BlJetA1DTO>> {
+  const res = await createBatchBlJetA1Action({
+    dateBl: input.dateBl,
+    code: input.code,
+    description: input.description,
+    quantite: input.quantite,
+    camions: input.camions,
+    count: 1,
+    autoGenerateBl: false,
+    numeroBordereauStart: "",
+    numeroBc: "",
+  });
+
+  if (!res.ok) return res;
+  return { ok: true, data: res.data[0]! };
+}
+
+/**
+ * Creates 1 or N BL JET A1 records with statut="En attente" and traite=false (no stock deducted yet).
+ * Optionally generates sequential Bordereau numbers and 4-digit BC numbers immediately.
+ */
+export async function createBatchBlJetA1Action(
+  input: BlJetA1BatchCreateInput,
+): Promise<ActionResult<BlJetA1DTO[]>> {
   try {
     await requireAuth();
-    const parsed = blJetA1InputSchema.safeParse(input);
+    const parsed = blJetA1BatchCreateSchema.safeParse(input);
     if (!parsed.success) {
       return {
         ok: false,
@@ -206,38 +333,57 @@ export async function createBlJetA1Action(
     await ensureDatabaseReady();
     const data = parsed.data;
 
-    const created = await db.transaction(async (tx) => {
-      await deductJetA1FromSupply(tx, data.quantite);
+    const createdList = await db.transaction(async (tx) => {
+      let startBordereau = data.numeroBordereauStart.trim();
+      let bcCode = data.numeroBc.trim();
 
-      const rows = await tx
-        .insert(blJetA1)
-        .values({
+      if (data.autoGenerateBl) {
+        if (!startBordereau) {
+          const last = await getLastBordereauNumberInternal(tx);
+          startBordereau = last ? incrementBordereauNumber(last, 1) : "000001";
+        }
+        if (!bcCode) {
+          bcCode = await resolveDefaultBcLast4Internal(tx);
+        }
+        if (!bcCode) {
+          throw new Error(
+            "Aucun bon de commande JET A1 trouvé dans Supply pour récupérer les 4 derniers chiffres du BC N°.",
+          );
+        }
+      }
+
+      const values = Array.from({ length: data.count }, (_, idx) => {
+        const numBl = data.autoGenerateBl
+          ? idx === 0
+            ? startBordereau
+            : incrementBordereauNumber(startBordereau, idx)
+          : "";
+        return {
           dateBl: data.dateBl,
           code: data.code,
           description: data.description,
           quantite: data.quantite.toFixed(3),
           camions: data.camions,
-          statut: data.statut,
-          traite: Boolean(data.traite),
-          numeroBordereau: "",
-          numeroBc: "",
-          blGenerated: false,
-        })
-        .returning();
+          // Always En attente & non-traite at creation; stock is deducted only when Traite is checked
+          statut: "En attente" as const,
+          traite: false,
+          numeroBordereau: numBl,
+          numeroBc: data.autoGenerateBl ? bcCode : "",
+          blGenerated: data.autoGenerateBl,
+        };
+      });
 
-      return rows[0]!;
+      return tx.insert(blJetA1).values(values).returning();
     });
 
     revalidatePath("/bl-jet-a1");
-    revalidatePath("/supply");
-    revalidatePath("/dashboard");
-    return { ok: true, data: serializeBlJetA1(created) };
+    return { ok: true, data: createdList.map(serializeBlJetA1) };
   } catch (error: any) {
-    console.error("createBlJetA1Action error:", error);
+    console.error("createBatchBlJetA1Action error:", error);
     return {
       ok: false,
       error:
-        error?.message || "Erreur lors de l'enregistrement du BL JET A1",
+        error?.message || "Erreur lors de l'enregistrement des BL JET A1",
     };
   }
 }
@@ -258,6 +404,8 @@ export async function updateBlJetA1Action(
 
     await ensureDatabaseReady();
     const data = parsed.data;
+    const targetTraite = Boolean(data.traite);
+    const targetStatut: BlJetA1Statut = targetTraite ? "Livré" : "En attente";
 
     const updated = await db.transaction(async (tx) => {
       const existingRows = await tx
@@ -270,12 +418,20 @@ export async function updateBlJetA1Action(
         throw new Error("Enregistrement BL JET A1 introuvable");
       }
 
+      const wasTraite = Boolean(existing.traite);
       const oldQty = Number(existing.quantite) || 0;
-      const delta = data.quantite - oldQty;
-      if (delta > 0.0005) {
-        await deductJetA1FromSupply(tx, delta);
-      } else if (delta < -0.0005) {
-        await restoreJetA1ToSupply(tx, Math.abs(delta));
+
+      if (!wasTraite && targetTraite) {
+        await deductJetA1FromSupply(tx, data.quantite);
+      } else if (wasTraite && !targetTraite) {
+        await restoreJetA1ToSupply(tx, oldQty);
+      } else if (wasTraite && targetTraite) {
+        const delta = data.quantite - oldQty;
+        if (delta > 0.0005) {
+          await deductJetA1FromSupply(tx, delta);
+        } else if (delta < -0.0005) {
+          await restoreJetA1ToSupply(tx, Math.abs(delta));
+        }
       }
 
       const rows = await tx
@@ -286,9 +442,9 @@ export async function updateBlJetA1Action(
           description: data.description,
           quantite: data.quantite.toFixed(3),
           camions: data.camions,
-          statut: data.statut,
-          traite: Boolean(data.traite),
-          // Modifying the record unlocks BL regeneration once again
+          statut: targetStatut,
+          traite: targetTraite,
+          // Modifying the record unlocks BL regeneration
           blGenerated: false,
           updatedAt: new Date(),
         })
@@ -312,65 +468,78 @@ export async function updateBlJetA1Action(
   }
 }
 
+async function syncTraiteAndStock(
+  id: string,
+  targetTraite: boolean,
+): Promise<ActionResult<BlJetA1DTO>> {
+  try {
+    await requireAuth();
+    await ensureDatabaseReady();
+
+    const targetStatut: BlJetA1Statut = targetTraite ? "Livré" : "En attente";
+
+    const updated = await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select()
+        .from(blJetA1)
+        .where(eq(blJetA1.id, id))
+        .limit(1);
+      const existing = existingRows[0];
+      if (!existing) {
+        throw new Error("Enregistrement BL JET A1 introuvable");
+      }
+
+      const wasTraite = Boolean(existing.traite);
+      const qty = Number(existing.quantite) || 0;
+
+      if (!wasTraite && targetTraite) {
+        await deductJetA1FromSupply(tx, qty);
+      } else if (wasTraite && !targetTraite) {
+        await restoreJetA1ToSupply(tx, qty);
+      }
+
+      const rows = await tx
+        .update(blJetA1)
+        .set({
+          statut: targetStatut,
+          traite: targetTraite,
+          updatedAt: new Date(),
+        })
+        .where(eq(blJetA1.id, id))
+        .returning();
+
+      return rows[0]!;
+    });
+
+    revalidatePath("/bl-jet-a1");
+    revalidatePath("/supply");
+    revalidatePath("/dashboard");
+    return { ok: true, data: serializeBlJetA1(updated) };
+  } catch (error: any) {
+    console.error("syncTraiteAndStock error:", error);
+    return {
+      ok: false,
+      error: error?.message || "Impossible de mettre à jour le statut / stock",
+    };
+  }
+}
+
 export async function updateBlJetA1StatusAction(
   id: string,
   statut: BlJetA1Statut,
 ): Promise<ActionResult<BlJetA1DTO>> {
-  try {
-    await requireAuth();
-    const parsed = blJetA1StatutEnum.safeParse(statut);
-    if (!parsed.success) {
-      return { ok: false, error: "Statut invalide" };
-    }
-
-    await ensureDatabaseReady();
-    const rows = await db
-      .update(blJetA1)
-      .set({ statut: parsed.data, updatedAt: new Date() })
-      .where(eq(blJetA1.id, id))
-      .returning();
-
-    if (!rows[0]) {
-      return { ok: false, error: "Enregistrement BL JET A1 introuvable" };
-    }
-
-    revalidatePath("/bl-jet-a1");
-    return { ok: true, data: serializeBlJetA1(rows[0]) };
-  } catch (error: any) {
-    console.error("updateBlJetA1StatusAction error:", error);
-    return {
-      ok: false,
-      error: error?.message || "Impossible de mettre à jour le statut",
-    };
+  const parsed = blJetA1StatutEnum.safeParse(statut);
+  if (!parsed.success) {
+    return { ok: false, error: "Statut invalide" };
   }
+  return syncTraiteAndStock(id, parsed.data === "Livré");
 }
 
 export async function toggleBlJetA1TraiteAction(
   id: string,
   traite: boolean,
 ): Promise<ActionResult<BlJetA1DTO>> {
-  try {
-    await requireAuth();
-    await ensureDatabaseReady();
-    const rows = await db
-      .update(blJetA1)
-      .set({ traite: Boolean(traite), updatedAt: new Date() })
-      .where(eq(blJetA1.id, id))
-      .returning();
-
-    if (!rows[0]) {
-      return { ok: false, error: "Enregistrement BL JET A1 introuvable" };
-    }
-
-    revalidatePath("/bl-jet-a1");
-    return { ok: true, data: serializeBlJetA1(rows[0]) };
-  } catch (error: any) {
-    console.error("toggleBlJetA1TraiteAction error:", error);
-    return {
-      ok: false,
-      error: error?.message || "Impossible de mettre à jour Traité",
-    };
-  }
+  return syncTraiteAndStock(id, Boolean(traite));
 }
 
 export async function generateBlJetA1Action(
@@ -432,6 +601,80 @@ export async function generateBlJetA1Action(
   }
 }
 
+export async function generateBatchBlJetA1Action(
+  input: GenerateBatchBlInput,
+): Promise<ActionResult<BlJetA1DTO[]>> {
+  try {
+    await requireAuth();
+    const parsed = generateBatchBlSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.errors.map((e) => e.message).join(", "),
+      };
+    }
+
+    await ensureDatabaseReady();
+    const { ids, numeroBordereauStart, numeroBc } = parsed.data;
+
+    const updatedList = await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select()
+        .from(blJetA1)
+        .where(inArray(blJetA1.id, ids));
+
+      const rowMap = new Map(existingRows.map((r) => [r.id, r]));
+      const ordered = ids
+        .map((id) => rowMap.get(id))
+        .filter((r): r is NonNullable<typeof r> => !!r);
+
+      if (ordered.length === 0) {
+        throw new Error("Aucun enregistrement valide sélectionné");
+      }
+
+      const alreadyGenerated = ordered.filter((r) => r.blGenerated);
+      if (alreadyGenerated.length > 0) {
+        throw new Error(
+          `${alreadyGenerated.length} ligne(s) sélectionnée(s) ont déjà un BL généré. Modifiez d'abord une ligne si vous souhaitez la régénérer.`,
+        );
+      }
+
+      const results: (typeof existingRows)[number][] = [];
+      for (let i = 0; i < ordered.length; i++) {
+        const target = ordered[i]!;
+        const numBl =
+          i === 0
+            ? numeroBordereauStart
+            : incrementBordereauNumber(numeroBordereauStart, i);
+
+        const rows = await tx
+          .update(blJetA1)
+          .set({
+            numeroBordereau: numBl,
+            numeroBc,
+            blGenerated: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(blJetA1.id, target.id))
+          .returning();
+
+        if (rows[0]) results.push(rows[0]);
+      }
+
+      return results;
+    });
+
+    revalidatePath("/bl-jet-a1");
+    return { ok: true, data: updatedList.map(serializeBlJetA1) };
+  } catch (error: any) {
+    console.error("generateBatchBlJetA1Action error:", error);
+    return {
+      ok: false,
+      error: error?.message || "Impossible de générer les bordereaux",
+    };
+  }
+}
+
 export async function deleteBlJetA1Action(
   id: string,
 ): Promise<ActionResult<{ id: string }>> {
@@ -449,8 +692,9 @@ export async function deleteBlJetA1Action(
         throw new Error("Enregistrement BL JET A1 introuvable");
       }
 
+      // Restore stock only if this line had been marked Traite (stock was deducted)
       const qty = Number(deleted.quantite) || 0;
-      if (qty > 0) {
+      if (deleted.traite && qty > 0) {
         await restoreJetA1ToSupply(tx, qty);
       }
     });

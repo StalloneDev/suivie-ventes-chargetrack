@@ -166,6 +166,36 @@ export const blJetA1InputSchema = z.object({
 
 export type BlJetA1Input = z.infer<typeof blJetA1InputSchema>;
 
+export const blJetA1BatchCreateSchema = z.object({
+  dateBl: dateStringSchema,
+  code: z.string().trim().min(1, "Le code est requis").default("21"),
+  description: z
+    .string()
+    .trim()
+    .min(1, "La description est requise")
+    .default("JET A1"),
+  quantite: z.coerce
+    .number()
+    .positive("La quantité doit être supérieure à 0")
+    .default(32000),
+  camions: z
+    .string()
+    .trim()
+    .min(1, "Le matricule camion est requis")
+    .default("BB 7229/AF 0336 RB"),
+  count: z.coerce
+    .number()
+    .int()
+    .min(1, "Minimum 1 bordereau")
+    .max(50, "Maximum 50 bordereaux par lot")
+    .default(1),
+  autoGenerateBl: z.boolean().default(true),
+  numeroBordereauStart: z.string().trim().optional().default(""),
+  numeroBc: z.string().trim().optional().default(""),
+});
+
+export type BlJetA1BatchCreateInput = z.infer<typeof blJetA1BatchCreateSchema>;
+
 export const generateBlSchema = z.object({
   numeroBordereau: z
     .string()
@@ -178,6 +208,20 @@ export const generateBlSchema = z.object({
 });
 
 export type GenerateBlInput = z.infer<typeof generateBlSchema>;
+
+export const generateBatchBlSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, "Sélectionnez au moins une ligne"),
+  numeroBordereauStart: z
+    .string()
+    .trim()
+    .min(1, "Le numéro de départ du bordereau est requis"),
+  numeroBc: z
+    .string()
+    .trim()
+    .min(1, "Le numéro du bon de commande est requis"),
+});
+
+export type GenerateBatchBlInput = z.infer<typeof generateBatchBlSchema>;
 
 export interface BlJetA1DTO {
   id: string;
@@ -198,6 +242,10 @@ export interface BlJetA1DTO {
 export interface JetA1StockSummary {
   totalDisponible: number;
   lotsCount: number;
+  activeBcFull: string;
+  defaultNumeroBc: string;
+  lastNumeroBordereau: string;
+  nextNumeroBordereau: string;
   lots: {
     id: string;
     documentAchat: string;
